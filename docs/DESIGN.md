@@ -45,3 +45,24 @@ Every request stores matter, branch, document, input revision, selection block/o
 ## Demo data and privacy
 
 The supplied documents are fictional. The seed command builds a fresh local database and copies encrypted originals into `backend/storage/`. Activity logs record actor, matter, action and object IDs only — no document text and no secrets. Error payloads for denied resources never include names.
+
+
+## Backend verification (as implemented under backend/)
+
+- Run `cd backend && pytest -q` (48 tests). Config `backend/.env.example`: `VAIDH_DB_PATH`, `VAIDH_STORAGE_DIR`,
+  `JWT_SECRET`, `JWT_EXPIRE_MINUTES`, `FERNET_KEY`, `MAX_UPLOAD_BYTES`, `INVITATION_TTL_HOURS`,
+  `AI_ALLOWED_SERVICES` (demo only), `DEMO_PASSWORD`, `CORS_ORIGINS`. Empty secrets are generated once into
+  `backend/storage/` with 0600 permissions.
+- Connected check: `make check-spawn` (or `python scripts/run_checks.py --base http://127.0.0.1:8000` against a
+  seeded server). Five steps: privacy/presence/live edit, branches/comments, conflict + approval + stale
+  rejection + merge idempotency, late AI reply + access removal, recovery/history/activity. Measured
+  edit-to-visible latency: 12.3 ms recorded run (15–27 ms on later local runs), measured in step 1 from HTTP
+  send to the other user's WebSocket `revision_saved` event.
+- Implementation notes vs. the sketch above: revision inserts + head update + merge record + approval/preview/
+  review updates share one SQLite transaction (`routes_merge.merge_preview`); `common_ancestor` walks both
+  `parent_id` and `parent2_id`; edit conflicts are stored in `edit_conflicts` and resolved with
+  `POST /api/conflicts/{id}/resolve` (`current|incoming|custom|base` + reason). AI requests also carry
+  `attempt_token`; an OpenAI-style callback uses `POST /api/ai/requests/{id}/deliver` with `attempt` and
+  `attempt_token`. Fonts/margins/page breaks are not preserved by DOCX export (listed formatting and text are).
+  Presence and sync state are exposed over `/ws/branches/{branch_id}`; PDF preview serves the original bytes
+  inline (no server-side rasterisation).

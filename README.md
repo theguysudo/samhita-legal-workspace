@@ -54,11 +54,16 @@ All seeded accounts use the local demo password **`samhita-demo`**. Passwords an
 ## Checks
 
 ```bash
-make test          # backend pytest suite
-make check         # connected workflow over HTTP/WS as the supplied users
+make test                  # backend pytest suite (48 tests: pytest -q under backend/)
+make check-spawn           # connected workflow over HTTP/WS as the supplied users, spawns uvicorn on a temp DB
+make check                 # same, against a seeded backend already running on http://127.0.0.1:8000
+python scripts/seed_demo.py            # reset DB + encrypted storage to the starting users/matters/documents
 ```
 
-The connected check measures edit-to-visible latency and prints PASS/FAIL per scenario.
+Backend details, API summary and design notes: `backend/README.md`.
+`run_checks.py` prints PASS/FAIL per step and measures one edit-to-visible latency inside step 1
+(`t_received_on_other_socket − t_http_send`): **12.3 ms** recorded run, ~15–27 ms on later runs locally
+(Nisha saves over HTTP; the `revision_saved` event arrives on Arjun's open WebSocket).
 
 ## Design notes and limits
 

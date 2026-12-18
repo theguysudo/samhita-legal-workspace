@@ -1,4 +1,4 @@
-.PHONY: setup seed dev test check zip
+.PHONY: setup seed dev test check check-spawn zip
 
 setup:
 	cd backend && python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
@@ -16,6 +16,9 @@ test:
 
 check:
 	cd backend && .venv/bin/python ../scripts/run_checks.py
+
+check-spawn:
+	cd backend && .venv/bin/python ../scripts/run_checks.py --spawn
 
 zip:
 	rm -f ../vaidh-code.zip
