@@ -546,7 +546,18 @@ function EditorInner() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [docId]);
 
-  if (!matter || !canSee || !user) return null;
+  if (!matter || !user) return null;
+  if (!canSee) {
+    // Access removed: the shell shows the global "Access removed" dialog (and the shell-level banner on /app).
+    return (
+      <MatterHeader
+        matterId={matterId}
+        title="Access removed"
+        subtitle="Your pending edit was not saved — no reads, writes or live updates are allowed."
+        right={<button className="btn btn-sm btn-danger" onClick={() => router.replace('/app')}>Back to my matters</button>}
+      />
+    );
+  }
 
   if (!doc || !matterDocs.some((d) => d.id === docId)) {
     return (
