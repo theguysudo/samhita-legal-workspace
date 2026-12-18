@@ -62,8 +62,9 @@ python scripts/seed_demo.py            # reset DB + encrypted storage to the sta
 
 Backend details, API summary and design notes: `backend/README.md`.
 `run_checks.py` prints PASS/FAIL per step and measures one edit-to-visible latency inside step 1
-(`t_received_on_other_socket − t_http_send`): **12.3 ms** recorded run, ~15–27 ms on later runs locally
-(Nisha saves over HTTP; the `revision_saved` event arrives on Arjun's open WebSocket).
+(`t_received_on_other_socket − t_http_send`): **12.3 ms** in the recorded run; ~15–27 ms across later local
+runs (latest written to `docs/latency.json`: 19.5 ms). Nisha saves over HTTP; the `revision_saved` event
+arrives on Arjun's open WebSocket.
 
 ## Design notes and limits
 

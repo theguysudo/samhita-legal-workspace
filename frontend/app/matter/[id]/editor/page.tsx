@@ -55,7 +55,10 @@ function EditorInner() {
   const matterDocs = state.files.filter((f) => f.matter_id === matterId && f.kind === 'docx' && f.source_id !== 'FOLDER');
   const initialDoc = search.get('doc') || matterDocs[0]?.id || '';
   const [docId, setDocId] = useState(initialDoc);
-  const [branchId, setBranchId] = useState<string>('');
+  const [branchId, setBranchId] = useState<string>(() => {
+    const bs = state.branches.filter((b) => b.doc_id === initialDoc);
+    return (bs.find((b) => b.name === 'main') || bs[0])?.id || '';
+  });
   const doc = getDoc(docId);
   const docBranches = useMemo(() => state.branches.filter((b) => b.doc_id === docId), [state.branches, docId]);
   const branch = docBranches.find((b) => b.id === branchId) || docBranches.find((b) => b.name === 'main') || docBranches[0];
@@ -493,15 +496,16 @@ function EditorInner() {
     }
   };
 
-  // doc switch resets local state
+  // doc switch resets local state (skip on first mount — the head-load effect below populates blocks)
+  const prevDocRef = useRef(docId);
   useEffect(() => {
+    if (prevDocRef.current === docId) return;
+    prevDocRef.current = docId;
     setSelection(null);
     setActiveBlock(null);
     setDeniedBanner(false);
     setPendingOps(0);
     savedRevRef.current = '';
-    setBlocks([]);
-    setRevId('');
     const first = state.branches.find((b) => b.doc_id === docId && b.name === 'main') || state.branches.find((b) => b.doc_id === docId);
     if (first) setBranchId(first.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

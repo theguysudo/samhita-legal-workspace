@@ -35,7 +35,7 @@ python ../scripts/run_checks.py --base http://127.0.0.1:8000   # against a serve
 `run_checks.py` prints PASS/FAIL per step (privacy denials, presence + live edit, branches/comments, conflict +
 approval + stale rejection + merge idempotency, late AI reply + access removal, history/activity).
 Measured edit-to-visible latency: one edit saved by Nisha over HTTP arrives on Arjun's WebSocket in
-**~12–27 ms** locally (12.3 ms recorded run; 25.9 ms on a later run). It is measured inside step 1 as
+**~12–27 ms** locally (12.3 ms recorded run; latest written to `docs/latency.json`, e.g. 19.5 ms). Measured in step 1 as
 `t_received_on_other_socket − t_http_send`; server-confirm time is `t_http_response − t_http_send`.
 
 ## Code map

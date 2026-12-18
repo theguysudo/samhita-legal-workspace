@@ -164,6 +164,7 @@ def s1(ctx):
         t_seen, msg = seen[0]
         assert msg["author_id"] == "A-EDITOR-2" and "1 July 2027" in msg["revision"]["text"]
         latency = {"server_save_ms": round((t_saved - t_send) * 1000, 1), "edit_to_other_user_ms": round((t_seen - t_send) * 1000, 1)}
+        ctx.latency = latency
     # lost "Saved" reply -> send the same op again: applied once (replay), no second revision
     head2 = _head(ctx, "arjun", br["id"])
     op = f"check-idem-{time.time_ns()}"
@@ -395,6 +396,8 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--base", default=os.getenv("VAIDH_BASE", "http://127.0.0.1:8000"))
     ap.add_argument("--spawn", action="store_true", help="start uvicorn on a free port with a temp DB, then stop it")
+    ap.add_argument("--latency-out", default=str(ROOT / "docs" / "latency.json"),
+                    help="where to write the measured edit-to-visible latency (use '' to skip)")
     args = ap.parse_args()
     proc = None
     base = args.base
@@ -428,6 +431,8 @@ def main():
         for fn in (s1, s2, s3, s4, s5):
             fn(ctx)
         passed = sum(1 for r in RESULTS if r[1])
+        if args.latency_out and ctx.__dict__.get("latency"):
+            Path(args.latency_out).write_text(json.dumps(ctx.latency, indent=2) + "\n", encoding="utf-8")
         print(f"\n{passed}/{len(RESULTS)} checks passed")
         return 0 if passed == len(RESULTS) else 1
     finally:
