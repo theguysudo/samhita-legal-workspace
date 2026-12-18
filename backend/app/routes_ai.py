@@ -31,16 +31,19 @@ def proposal_out(p: AIProposal) -> dict:
             "created_at": p.created_at.isoformat() + "Z"}
 
 
-def request_out(req: AIRequest, proposal: AIProposal | None = None) -> dict:
-    return {"id": req.id, "matter_id": req.matter_id, "document_id": req.document_id, "branch_id": req.branch_id,
-            "input_revision_id": req.input_revision_id, "instruction": req.instruction,
-            "selection": req.selection, "context_snapshot": req.context_snapshot, "service": req.service,
-            "requested_by": req.requested_by, "status": req.status, "attempt": req.attempt,
-            "attempt_token": req.attempt_token,
-            "progress": req.progress, "error": req.error, "status_reason": req.status_reason,
-            "outcome": req.outcome, "last_late_reply": req.last_late_reply,
-            "proposal": proposal_out(proposal) if proposal else None,
-            "created_at": req.created_at.isoformat() + "Z"}
+def request_out(req: AIRequest, proposal: AIProposal | None = None, *, include_token: bool = False) -> dict:
+    # attempt_token is a callback capability: return it only to the create/retry caller, never on reads.
+    out = {"id": req.id, "matter_id": req.matter_id, "document_id": req.document_id, "branch_id": req.branch_id,
+           "input_revision_id": req.input_revision_id, "instruction": req.instruction,
+           "selection": req.selection, "context_snapshot": req.context_snapshot, "service": req.service,
+           "requested_by": req.requested_by, "status": req.status, "attempt": req.attempt,
+           "progress": req.progress, "error": req.error, "status_reason": req.status_reason,
+           "outcome": req.outcome, "last_late_reply": req.last_late_reply,
+           "proposal": proposal_out(proposal) if proposal else None,
+           "created_at": req.created_at.isoformat() + "Z"}
+    if include_token:
+        out["attempt_token"] = req.attempt_token
+    return out
 
 
 def _latest_proposal(db: Session, req: AIRequest) -> AIProposal | None:
@@ -52,6 +55,11 @@ def _req_access(db: Session, user, req_id: str, cap: str = "view"):
     if req is None:
         raise not_found()
     matter, m = require(db, user, req.matter_id, cap)
+    doc = db.get(Document, req.document_id)
+    branch = db.get(Branch, req.branch_id)
+    if doc is None or branch is None or doc.matter_id != req.matter_id or branch.document_id != doc.id:
+        # Corrupt/cross-matter references are indistinguishable from missing resources.
+        raise not_found()
     return matter, m, req
 
 
@@ -76,10 +84,24 @@ async def create_ai_request(body: dict, user=Depends(get_current_user), db: Sess
         if b is None:
             raise bad_request("NO_BRANCH", "Document has no branch")
     auto = body.get("auto", "complete")
+    if auto not in ("complete", "running", "manual"):
+        raise bad_request("INVALID_AUTO", "auto must be complete, running or manual")
+    try:
+        delay_ms = int(body.get("deliver_delay_ms") or 0)
+    except (TypeError, ValueError):
+        raise bad_request("INVALID_DELAY", "deliver_delay_ms must be an integer")
+    if delay_ms < 0 or delay_ms > 30000:
+        raise bad_request("INVALID_DELAY", "deliver_delay_ms must be between 0 and 30000")
+    instruction = body.get("instruction")
+    if instruction is not None and not isinstance(instruction, str):
+        raise bad_request("INVALID_INSTRUCTION", "instruction must be a string")
+    context_ids = body.get("context_ids") or []
+    if not isinstance(context_ids, list) or not all(isinstance(c, str) for c in context_ids):
+        raise bad_request("CONTEXT_INVALID", "A requested context item is not an active context of this case")
     try:
         req = ai_service.create_request(db, user, matter.id, doc, b,
-                                        instruction=(body.get("instruction") or "Make this clause clearer without changing its meaning.")[:1000],
-                                        selection=body.get("selection") or {}, context_ids=body.get("context_ids") or [],
+                                        instruction=(instruction or "Make this clause clearer without changing its meaning.")[:1000],
+                                        selection=body.get("selection") or {}, context_ids=context_ids,
                                         service=body.get("service") or "demo", demo_fail=(body.get("demo_mode") == "fail"))
     except PermissionError as exc:
         raise forbidden(str(exc))
@@ -97,11 +119,11 @@ async def create_ai_request(body: dict, user=Depends(get_current_user), db: Sess
         req.progress = 40
         db.commit()
     elif auto == "complete":
-        await drive_demo(db, req.id, delay_ms=int(body.get("deliver_delay_ms") or 0))
+        await drive_demo(db, req.id, delay_ms=delay_ms)
         db.expire_all()
         req = db.get(AIRequest, req.id)
     db.refresh(req)
-    return request_out(req, _latest_proposal(db, req))
+    return request_out(req, _latest_proposal(db, req), include_token=True)
 
 
 async def drive_demo(db: Session, req_id: str, delay_ms: int = 0) -> None:
@@ -109,6 +131,7 @@ async def drive_demo(db: Session, req_id: str, delay_ms: int = 0) -> None:
     req = db.get(AIRequest, req_id)
     if req is None:
         return
+    attempt, token = req.attempt, req.attempt_token
     if req.status == "queued":
         req.status = "running"
         req.progress = 40
@@ -116,11 +139,12 @@ async def drive_demo(db: Session, req_id: str, delay_ms: int = 0) -> None:
         await hub.broadcast_matter(req.matter_id, {"type": "ai_status", "request_id": req.id, "status": "running", "progress": 40})
     if delay_ms:
         await asyncio.sleep(delay_ms / 1000)
+        db.expire_all()
     req = db.get(AIRequest, req_id)
-    if req is None or req.status in ("cancelled", "completed"):
+    if req is None:
         return
-    attempt = req.attempt
-    res = ai_service.deliver(db, req, attempt=attempt)
+    # Always deliver with the attempt/token captured at start, so a cancel/retry during the sleep is respected.
+    res = ai_service.deliver(db, req, attempt=attempt, token=token)
     db.commit()
     await hub.broadcast_matter(req.matter_id, {"type": "ai_status", "request_id": req.id, "status": req.status,
                                                "progress": req.progress, "proposal_id": res["proposal"].id if res.get("proposal") else None,
@@ -163,7 +187,10 @@ async def run_ai_request(req_id: str, body: dict | None = None, user=Depends(get
         if not ok:
             raise conflict("BAD_STATE", f"Cannot start a request in state '{req.status}'")
         return request_out(req, _latest_proposal(db, req))
-    res = ai_service.deliver(db, req, attempt=attempt, token=token, mode=(body or {}).get("mode", "ok"))
+    mode = (body or {}).get("mode", "ok")
+    if mode not in ("ok", "fail", "error"):
+        mode = "ok"
+    res = ai_service.deliver(db, req, attempt=attempt, token=token, mode=mode)
     db.commit()
     await hub.broadcast_matter(matter.id, {"type": "ai_status", "request_id": req.id, "status": req.status,
                                            "progress": req.progress, "reason": res.get("reason")})
@@ -184,8 +211,16 @@ def deliver_late_reply(req_id: str, body: dict | None = None, user=Depends(get_c
     db.refresh(req)
     body = body or {}
     # An external callback would carry the ids it was issued with; accept explicit attempt/token to test late replies.
-    res = ai_service.deliver(db, req, attempt=body.get("attempt"), token=body.get("attempt_token"),
-                             mode=body.get("mode", "ok"))
+    attempt = body.get("attempt")
+    if attempt is not None and not isinstance(attempt, int):
+        raise bad_request("INVALID_ATTEMPT", "attempt must be an integer")
+    token = body.get("attempt_token")
+    if token is not None and not isinstance(token, str):
+        raise bad_request("INVALID_ATTEMPT_TOKEN", "attempt_token must be a string")
+    mode = body.get("mode", "ok")
+    if mode not in ("ok", "fail", "error"):
+        mode = "ok"
+    res = ai_service.deliver(db, req, attempt=attempt, token=token, mode=mode)
     log(db, matter.id, user.id, "ai.reply_delivered", "ai_request", req.id,
         {"attempt": body.get("attempt"), "applied": res["applied"], "reason": res.get("reason")})
     db.commit()
@@ -213,15 +248,15 @@ async def cancel_ai_request(req_id: str, user=Depends(get_current_user), db: Ses
 async def retry_ai_request(req_id: str, user=Depends(get_current_user), db: Session = Depends(get_db)):
     matter, m, req = _req_access(db, user, req_id, "ai")
     db.refresh(req)
+    if req.requested_by != user.id and not has_cap(m, "approve"):
+        raise forbidden("Only the requester or a partner may retry this request")
     res = ai_service.retry(db, req)
     if not res["ok"]:
         raise conflict(res["code"], f"Request in state '{req.status}' cannot be retried")
     log(db, matter.id, user.id, "ai.retried", "ai_request", req.id, {"attempt": req.attempt})
     db.commit()
     await hub.broadcast_matter(matter.id, {"type": "ai_status", "request_id": req.id, "status": req.status, "attempt": req.attempt})
-    out = request_out(req, _latest_proposal(db, req))
-    out["attempt_token"] = req.attempt_token
-    return out
+    return request_out(req, _latest_proposal(db, req), include_token=True)
 
 
 def _proposal_access(db: Session, user, proposal_id: str, cap: str):
@@ -275,8 +310,11 @@ def reject_proposal(proposal_id: str, body: dict | None = None, user=Depends(get
     db.refresh(prop)
     if prop.status not in ("proposed",):
         raise conflict("PROPOSAL_NOT_AVAILABLE", f"Proposal is already {prop.status}")
+    if req.status != "waiting_review" or prop.attempt != req.attempt:
+        raise conflict("PROPOSAL_NOT_CURRENT", "This proposal is not the current attempt.")
+    fb = (body or {}).get("feedback")
     prop.status = "rejected"
-    prop.feedback = (body or {}).get("feedback")
+    prop.feedback = fb.strip()[:2000] if isinstance(fb, str) else None
     req.status = "completed"
     req.outcome = "rejected"
     log(db, matter.id, user.id, "ai.rejected", "proposal", prop.id, {"request_id": req.id})
@@ -308,8 +346,10 @@ async def undo_proposal(proposal_id: str, user=Depends(get_current_user), db: Se
 
 @router.post("/ai/proposals/{proposal_id}/feedback")
 def proposal_feedback(proposal_id: str, body: dict, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    matter, m, req, prop = _proposal_access(db, user, proposal_id, "view")
-    prop.feedback = (body.get("feedback") or "").strip()[:2000]
+    # Feedback mutates a shared record; read-only viewers get the same permission rule as other writes.
+    matter, m, req, prop = _proposal_access(db, user, proposal_id, "comment")
+    fb = body.get("feedback")
+    prop.feedback = fb.strip()[:2000] if isinstance(fb, str) else ""
     log(db, matter.id, user.id, "ai.feedback", "proposal", prop.id)
     db.commit()
     return {"ok": True, "proposal": proposal_out(prop)}

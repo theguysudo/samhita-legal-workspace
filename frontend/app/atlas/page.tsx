@@ -84,10 +84,11 @@ export default function AtlasPage() {
       gsapRef.current = gsap;
       if (!gsap || !stageRef.current) return;
       ctx = gsap.context(() => {
-        gsap.from('.atl-plinth', { y: 26, opacity: 0, duration: 0.8, stagger: 0.08, ease: 'power3.out' });
-        gsap.from('.atl-room', { y: 18, opacity: 0, duration: 0.65, stagger: 0.07, delay: 0.22, ease: 'power3.out' });
-        gsap.from('.atl-pin', { y: -14, opacity: 0, duration: 0.5, stagger: 0.06, delay: 0.42, ease: 'back.out(1.6)' });
-        gsap.from('.atl-callout', { opacity: 0, x: 10, duration: 0.55, stagger: 0.08, delay: 0.5, ease: 'power2.out' });
+        // Animate only position (y / x) — never opacity on layer groups, because the Layers switches own opacity via React state.
+        gsap.from('.atl-plinth', { y: 24, duration: 0.8, stagger: 0.08, ease: 'power3.out', clearProps: 'transform' });
+        gsap.from('.atl-room', { y: 16, duration: 0.65, stagger: 0.07, delay: 0.22, ease: 'power3.out', clearProps: 'transform' });
+        gsap.from('.atl-pin', { y: -12, duration: 0.5, stagger: 0.06, delay: 0.42, ease: 'back.out(1.6)', clearProps: 'transform' });
+        gsap.from('.atl-callout', { x: 10, duration: 0.55, stagger: 0.08, delay: 0.5, ease: 'power2.out', clearProps: 'transform' });
       }, stageRef);
     })();
     return () => { cancelled = true; ctx?.revert?.(); };
@@ -313,7 +314,7 @@ export default function AtlasPage() {
 
               {/* Room: Sahyadri acquisition (cobalt slab) */}
               {layers.floors && layers.rooms && (
-                <g className={`atl-room transition-opacity duration-300 ${roomDim('A-ACQ-001') ? 'opacity-30' : 'opacity-100'}`} onMouseEnter={() => setHoverMatter('A-ACQ-001')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('A-ACQ-001'); setSelectedPerson(null); }} style={{ cursor: 'pointer' }}>
+                <g data-dim={roomDim('A-ACQ-001') ? 'true' : 'false'} style={{ cursor: 'pointer', opacity: roomDim('A-ACQ-001') ? 0.28 : 1, transition: 'opacity 260ms ease' }} className="atl-room" onMouseEnter={() => setHoverMatter('A-ACQ-001')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('A-ACQ-001'); setSelectedPerson(null); }}>
                   {/* room floor outline */}
                   <polygon points={pts([iso(-124, 28, 14.3), iso(4, 28, 14.3), iso(4, 100, 14.3), iso(-124, 100, 14.3)])} fill="rgba(31,63,176,0.10)" stroke="#1f3fb0" strokeWidth="1.4" strokeLinejoin="round" />
                   {/* raised cobalt platform */}
@@ -330,27 +331,20 @@ export default function AtlasPage() {
                     <IsoBox key={b.id} x={-26 + i * 12} y={76 + (i % 2) * 10} w={9} d={9} h={9} z={14} top={b.state === 'Approved' ? '#4a9a76' : b.state === 'Changes Requested' ? '#c25a42' : '#1f3fb0'} left="#141414" right="#2a2a2a" stroke="#141414" strokeWidth={0.5} />
                   ))}
                   {/* label upright on the room */}
-                  <g transform="translate(0,0)">
-                    <text x="312" y="262" fontSize="9" fontWeight="700" fill="#1f3fb0" fontFamily="var(--font-mono), monospace">01</text>
-                    <text x="326" y="262" fontSize="11" fontWeight="700" fill="#141414" fontFamily="var(--font-sans), sans-serif">Sahyadri acquisition</text>
-                    <text x="326" y="276" fontSize="9" fill="#6e675c" fontFamily="var(--font-sans), sans-serif">{sahyadri.members.length} members · {sahyadri.branches.length} branch{sahyadri.branches.length === 1 ? '' : 'es'}{sahyadri.staleApproval ? ' · approval stale' : sahyadri.pendingApproval ? ' · approved' : ''}</text>
-                  </g>
                 </g>
               )}
 
               {/* Room: Restricted review (mustard slab) */}
               {layers.floors && layers.rooms && layers.restricted && (
-                <g className={`atl-room transition-opacity duration-300 ${roomDim('A-RESTRICTED-002') ? 'opacity-30' : 'opacity-100'}`} onMouseEnter={() => setHoverMatter('A-RESTRICTED-002')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('A-RESTRICTED-002'); setSelectedPerson(null); }} style={{ cursor: 'pointer' }}>
+                <g data-dim={roomDim('A-RESTRICTED-002') ? 'true' : 'false'} style={{ cursor: 'pointer', opacity: roomDim('A-RESTRICTED-002') ? 0.28 : 1, transition: 'opacity 260ms ease' }} className="atl-room" onMouseEnter={() => setHoverMatter('A-RESTRICTED-002')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('A-RESTRICTED-002'); setSelectedPerson(null); }}>
                   <polygon points={pts([iso(14, 70, 14.3), iso(112, 70, 14.3), iso(112, 134, 14.3), iso(14, 134, 14.3)])} fill="rgba(201,162,39,0.16)" stroke="#c9a227" strokeWidth="1.4" strokeLinejoin="round" strokeDasharray={aravaliDim ? '4 3' : undefined} />
                   <IsoBox x={20} y={78} w={36} d={26} h={10} z={14} top="#d9b23a" left="#a8851d" right="#c9a227" stroke="#5c4808" />
                   <IsoBox x={62} y={82} w={22} d={18} h={12} z={14} top="#f5f2eb" left="#b9b0a0" right="#d3cbbe" stroke="#6e675c" strokeWidth={0.6} />
                   {/* lock glyph */}
-                  <g transform="translate(438,314)">
+                  <g transform="translate(454,318)">
                     <rect x="0" y="6" width="11" height="8" rx="1.5" fill={aravaliDim ? '#a63c24' : '#141414'} />
                     <path d="M2.5 6 V3.5 a3 3 0 0 1 6 0 V6" fill="none" stroke={aravaliDim ? '#a63c24' : '#141414'} strokeWidth="1.4" />
                   </g>
-                  <text x="454" y="326" fontSize="11" fontWeight="700" fill="#141414" fontFamily="var(--font-sans), sans-serif">Restricted review</text>
-                  <text x="454" y="339" fontSize="9" fill="#6e675c" fontFamily="var(--font-sans), sans-serif">{aravali.members.map((t) => USERS.find((u) => u.id === t.user_id)?.first).join(' + ')} only · {aravali.files.length} file{aravali.files.length === 1 ? '' : 's'}</text>
                 </g>
               )}
 
@@ -390,13 +384,11 @@ export default function AtlasPage() {
               )}
 
               {layers.floors && layers.rooms && (
-                <g className={`atl-room transition-opacity duration-300 ${roomDim('B-MATTER-001') ? 'opacity-30' : 'opacity-100'}`} onMouseEnter={() => setHoverMatter('B-MATTER-001')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('B-MATTER-001'); setSelectedPerson(null); }} style={{ cursor: 'pointer' }}>
+                <g data-dim={roomDim('B-MATTER-001') ? 'true' : 'false'} style={{ cursor: 'pointer', opacity: roomDim('B-MATTER-001') ? 0.28 : 1, transition: 'opacity 260ms ease' }} className="atl-room" onMouseEnter={() => setHoverMatter('B-MATTER-001')} onMouseLeave={() => setHoverMatter(null)} onClick={(e) => { e.stopPropagation(); setSelectedMatter('B-MATTER-001'); setSelectedPerson(null); }}>
                   <polygon points={pts([iso(214, 164, 12.3), iso(324, 164, 12.3), iso(324, 224, 12.3), iso(214, 224, 12.3)])} fill="rgba(166,60,36,0.12)" stroke="#a63c24" strokeWidth="1.4" strokeLinejoin="round" />
                   <IsoBox x={220} y={170} w={42} d={28} h={14} z={12} top="#bd4a30" left="#7a2a19" right="#a63c24" stroke="#40150c" />
                   <IsoBox x={268} y={176} w={26} d={20} h={9} z={12} top="#f5f2eb" left="#b9b0a0" right="#d3cbbe" stroke="#6e675c" strokeWidth={0.6} />
                   <IsoBox x={272} y={180} w={18} d={13} h={4} z={21} top="#ece8e0" left="#a39a89" right="#c9c0b0" stroke="#6e675c" strokeWidth={0.5} />
-                  <text x="642" y="428" fontSize="11" fontWeight="700" fill="#141414" fontFamily="var(--font-sans), sans-serif">Malabar supplier</text>
-                  <text x="642" y="441" fontSize="9" fill="#6e675c" fontFamily="var(--font-sans), sans-serif">{malabar.members.map((t) => USERS.find((u) => u.id === t.user_id)?.first).join(' + ')} only · {malabar.files.length} file{malabar.files.length === 1 ? '' : 's'} · private notes</text>
                 </g>
               )}
               {layers.floors && (
@@ -412,9 +404,9 @@ export default function AtlasPage() {
                   <circle cx="666" cy="384" r="10" fill="#a63c24" stroke="#f5f2eb" strokeWidth="1.5" />
                   <path d="M662 380 L670 388 M670 380 L662 388" stroke="#f5f2eb" strokeWidth="1.8" strokeLinecap="round" />
                   <g>
-                    <rect x="556" y="330" width="150" height="19" rx="9.5" fill="#a63c24" />
-                    <text x="631" y="343" textAnchor="middle" fontSize="7.6" fontWeight="700" letterSpacing="0.7" fill="#f5f2eb" fontFamily="var(--font-mono), monospace">BLOCKED · NO CROSS-FIRM READ</text>
-                    <line x1="632" y1="349" x2="656" y2="372" stroke="#a63c24" strokeWidth="1" />
+                    <rect x="600" y="404" width="150" height="19" rx="9.5" fill="#a63c24" />
+                    <text x="675" y="417" textAnchor="middle" fontSize="7.6" fontWeight="700" letterSpacing="0.7" fill="#f5f2eb" fontFamily="var(--font-mono), monospace">BLOCKED · NO CROSS-FIRM READ</text>
+                    <line x1="666" y1="394" x2="672" y2="404" stroke="#a63c24" strokeWidth="1" />
                   </g>
                 </g>
               )}
@@ -513,10 +505,6 @@ export default function AtlasPage() {
               </svg>
             </div>
 
-            {/* Bottom-left hint pill */}
-            <div className="pointer-events-none absolute bottom-[18px] right-[18px] z-20 hidden items-center gap-2 rounded-full border border-line bg-paper-soft/90 px-3 py-1.5 lg:flex">
-              <span className="mono text-[9px] uppercase tracking-[0.06em] text-ink-faint">Click a room or pin · toggles redraw live</span>
-            </div>
           </div>
 
           {/* Room cards */}

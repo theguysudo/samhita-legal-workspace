@@ -67,26 +67,47 @@ class Hub:
                     seen.add((branch_id, c.user_id, id(c)))
                     await self._send(c, payload)
 
-    async def revoke(self, matter_id: str, user_id: str | None = None, role_changed: bool = False) -> None:
+    async def revoke(self, matter_id: str, user_id: str | None = None, role_changed: bool = False,
+                     reason: str | None = None) -> None:
         """Notify and close sockets for a removed member (or all members on role change)."""
-        for branch_id, conns in list(self.rooms.items()):
-            for c in list(conns):
-                if c.matter_id != matter_id:
-                    continue
-                if user_id is not None and c.user_id != user_id:
-                    continue
-                payload = {"type": "access_revoked" if not role_changed else "role_changed",
-                           "reason": "membership_removed" if not role_changed else "role_changed"}
-                await self._send(c, payload)
-                try:
-                    await c.ws.close(code=4403)
-                except Exception:
-                    pass
-                async with self.lock:
+        payload = {"type": "access_revoked" if not role_changed else "role_changed",
+                   "reason": reason or ("membership_removed" if not role_changed else "role_changed")}
+        async with self.lock:
+            for branch_id, conns in list(self.rooms.items()):
+                for c in list(conns):
+                    if c.matter_id != matter_id:
+                        continue
+                    if user_id is not None and c.user_id != user_id:
+                        continue
+                    await self._send(c, payload)
+                    try:
+                        await c.ws.close(code=4403)
+                    except Exception:
+                        pass
                     if c in self.rooms.get(branch_id, []):
                         self.rooms[branch_id].remove(c)
-            if branch_id in self.rooms and not self.rooms[branch_id]:
-                self.rooms.pop(branch_id, None)
+                if branch_id in self.rooms and not self.rooms[branch_id]:
+                    self.rooms.pop(branch_id, None)
+        for branch_id in list(self.rooms):
+            await self.broadcast_presence(branch_id)
+
+    async def revoke_tokens(self, user_id: str, reason: str = "session_revoked") -> None:
+        """Close every socket authenticated with a revoked user's token (password change/logout)."""
+        targets = []
+        async with self.lock:
+            for branch_id, conns in list(self.rooms.items()):
+                for c in list(conns):
+                    if c.user_id != user_id:
+                        continue
+                    await self._send(c, {"type": "access_revoked", "reason": reason})
+                    try:
+                        await c.ws.close(code=4403)
+                    except Exception:
+                        pass
+                    if c in self.rooms.get(branch_id, []):
+                        self.rooms[branch_id].remove(c)
+                if branch_id in self.rooms and not self.rooms[branch_id]:
+                    self.rooms.pop(branch_id, None)
         for branch_id in list(self.rooms):
             await self.broadcast_presence(branch_id)
 

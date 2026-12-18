@@ -5,6 +5,7 @@ import zipfile
 from fastapi import APIRouter, Depends, Query
 from fastapi.responses import Response
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from .config import get_settings
@@ -83,7 +84,7 @@ def list_branches(doc_id: str, user=Depends(get_current_user), db: Session = Dep
 async def post_branch(doc_id: str, body: dict, user=Depends(get_current_user), db: Session = Depends(get_db)):
     matter, m, d = doc_access(db, user, doc_id, "branch")
     name = (body.get("name") or "").strip()
-    if not name or len(name) > 60 or "/" in name:
+    if not name or len(name) > 60 or "/" in name or "\\" in name or any(ord(ch) < 32 for ch in name):
         raise bad_request("INVALID_NAME", "Branch name is required (max 60 chars, no slashes)")
     # Default: branch from the document's default branch head (or a specific saved revision if given).
     from_rev = body.get("from_revision_id")
@@ -168,9 +169,17 @@ async def save_edit(branch_id: str, body: dict, user=Depends(get_current_user), 
     if not isinstance(blocks, list):
         raise bad_request("INVALID_BLOCKS", "blocks must be a list")
     for blk in blocks:
-        if not isinstance(blk, dict) or not isinstance(blk.get("runs"), list):
+        if (not isinstance(blk, dict) or not isinstance(blk.get("runs"), list)
+                or not isinstance(blk.get("id", ""), str) or not isinstance(blk.get("type", "paragraph"), str)):
             raise bad_request("INVALID_BLOCKS", "Each block needs id, type and runs")
+        for run in blk["runs"]:
+            if not isinstance(run, dict) or not isinstance(run.get("text", ""), str):
+                raise bad_request("INVALID_BLOCKS", "Each run needs text")
     op_id = body.get("op_id")
+    if op_id is not None and (not isinstance(op_id, str) or not op_id.strip() or len(op_id) > 128):
+        raise bad_request("INVALID_OP_ID", "op_id must be a non-empty string (max 128 chars)")
+    if op_id:
+        op_id = op_id.strip()
     payload = {"branch_id": branch_id, "base_revision_id": body.get("base_revision_id"), "blocks": blocks,
                "note": body.get("note", "")}
     cached = idem_lookup(db, op_id, user, "edit", payload)
@@ -192,8 +201,20 @@ async def save_edit(branch_id: str, body: dict, user=Depends(get_current_user), 
                "conflict": None, "auto_merged": bool(res.get("auto_merged")),
                "anchored_changes": res.get("anchored_changes", []),
                "note": "Saved" if not res.get("auto_merged") else "Saved — your offline edit was combined with newer changes on this branch."}
-        idem_remember(db, op_id, user, matter.id, "edit", payload, out)
-        db.commit()
+        try:
+            idem_remember(db, op_id, user, matter.id, "edit", payload, out)
+            db.commit()
+        except IntegrityError:
+            # Two concurrent requests with the same op_id: one wins; the loser replays the stored result
+            # (or gets OP_ID_REUSED if the payload differs) and never creates a second revision.
+            db.rollback()
+            cached = idem_lookup(db, op_id, user, "edit", payload)
+            if cached is not None:
+                cached = dict(cached)
+                cached["idempotent_replay"] = True
+                cached["current_head_revision_id"] = b.head_revision_id
+                return cached
+            raise
         await hub.broadcast(b.id, {"type": "revision_saved", "branch_id": b.id, "revision_id": r.id,
                                    "revision": rev_out(r), "author_id": user.id, "editor_id": op_id,
                                    "auto_merged": bool(res.get("auto_merged"))})
@@ -207,8 +228,18 @@ async def save_edit(branch_id: str, body: dict, user=Depends(get_current_user), 
                                       for x in merge["conflicts"]]},
            "message": "Your edit changed text that someone else also changed. Nothing was overwritten: both versions are saved for you to resolve."}
     log(db, matter.id, user.id, "edit.conflict", "conflict", c.id, {"branch_id": b.id, "op_id": op_id})
-    idem_remember(db, op_id, user, matter.id, "edit", payload, out)
-    db.commit()
+    try:
+        idem_remember(db, op_id, user, matter.id, "edit", payload, out)
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        cached = idem_lookup(db, op_id, user, "edit", payload)
+        if cached is not None:
+            cached = dict(cached)
+            cached["idempotent_replay"] = True
+            cached["current_head_revision_id"] = b.head_revision_id
+            return cached
+        raise
     await hub.broadcast(b.id, {"type": "conflict_created", "branch_id": b.id, "conflict_id": c.id,
                                "author_id": user.id, "editor_id": op_id})
     return out
@@ -267,9 +298,13 @@ async def resolve_conflict(conflict_id: str, body: dict, user=Depends(get_curren
     from .merge import apply_resolutions, three_way_merge
     base = db.get(Revision, c.base_revision_id)
     head = db.get(Revision, b.head_revision_id)
+    if base is None or head is None:
+        raise not_found()
+    if not isinstance(body.get("resolutions") or [], list):
+        raise bad_request("RESOLUTION_REQUIRED", "resolutions must be a list")
     res = three_way_merge(base.blocks, head.blocks, c.incoming_blocks,
                           ours_label="current draft", theirs_label="your edit")
-    res_by_id = {r["conflict_id"]: r for r in (body.get("resolutions") or [])}
+    res_by_id = {r["conflict_id"]: r for r in (body.get("resolutions") or []) if isinstance(r, dict)}
     mapped = []
     for cf in res["conflicts"]:
         r = res_by_id.get(cf["id"]) or res_by_id.get(cf["block_id"])
@@ -287,7 +322,7 @@ async def resolve_conflict(conflict_id: str, body: dict, user=Depends(get_curren
     c.resolved_revision_id = r.id
     _comment_reanchor(db, d.id, b.id, r)
     log(db, matter.id, user.id, "conflict.resolved", "conflict", c.id,
-        {"revision_id": r.id, "resolutions": [{"choice": x["choice"], "reason": x["reason"]} for x in ap["resolved"]]})
+        {"revision_id": r.id, "resolutions": [{"choice": x["choice"]} for x in ap["resolved"]]})
     db.commit()
     await hub.broadcast(b.id, {"type": "revision_saved", "branch_id": b.id, "revision_id": r.id,
                                "revision": rev_out(r, b), "author_id": user.id, "editor_id": None})
@@ -374,11 +409,13 @@ async def create_comment(branch_id: str, body: dict, user=Depends(get_current_us
         raise bad_request("EMPTY_COMMENT", "Comment text is required")
     head = db.get(Revision, b.head_revision_id) if b.head_revision_id else None
     block_id, start, end, quote = body.get("block_id"), body.get("start"), body.get("end"), body.get("quote") or ""
-    if not block_id and body.get("revision_id"):
+    if body.get("revision_id"):
         rev = db.get(Revision, body["revision_id"])
-        if rev is None or rev.document_id != d.id:
+        if rev is None or rev.document_id != d.id or rev.branch_id != b.id:
+            # A revision from another branch/document must not be addressable through this branch's URL.
             raise not_found()
-        head = rev  # comment on an older version keeps that version's location
+        if not block_id:
+            head = rev  # comment on an older version keeps that version's location
     if block_id and head is not None:
         blk = next((x for x in head.blocks if x["id"] == block_id), None)
         if blk is None:
@@ -386,7 +423,7 @@ async def create_comment(branch_id: str, body: dict, user=Depends(get_current_us
         btxt = block_text(blk)
         if start is None or end is None:
             start, end, quote = 0, len(btxt), btxt
-        if not (isinstance(start, int) and isinstance(end, int) and 0 <= start < end <= len(btxt)):
+        if not (type(start) is int and type(end) is int and 0 <= start < end <= len(btxt)):
             raise bad_request("INVALID_RANGE", "Comment offsets are outside the paragraph")
         if not quote:
             quote = btxt[start:end]
@@ -398,7 +435,7 @@ async def create_comment(branch_id: str, body: dict, user=Depends(get_current_us
     else:
         loc_status = "anchored"  # document-level comment
     c = Comment(id=new_id("cmt"), document_id=d.id, branch_id=b.id,
-                origin_revision_id=body.get("revision_id") or (head.id if head else None),
+                origin_revision_id=(body.get("revision_id") if not block_id else None) or (head.id if head else None),
                 block_id=block_id, start=start, end=end, quote=quote, body=text, author_id=user.id,
                 location_status=loc_status)
     db.add(c)
@@ -486,23 +523,25 @@ def review_table(matter_id: str, user=Depends(get_current_user), db: Session = D
 
 @router.post("/matters/{matter_id}/review-table/corrections")
 def save_correction(matter_id: str, body: dict, user=Depends(get_current_user), db: Session = Depends(get_db)):
-    matter, m = require(db, user, matter_id, "comment")
+    # Review-table corrections are lawyer edits; invited reviewers may read the table but not author corrections.
+    matter, m = require(db, user, matter_id, "edit")
     detail = body.get("detail")
     value = (body.get("value") or "").strip()
     if detail not in DETAILS:
         raise bad_request("INVALID_DETAIL", f"detail must be one of {', '.join(DETAILS)}")
     if not value or len(value) > 200:
         raise bad_request("INVALID_VALUE", "A correction value is required (max 200 chars)")
+    note = (body.get("note") or "").strip()[:500]
     corr = db.scalar(select(ReviewCorrection).where(ReviewCorrection.matter_id == matter_id,
                                                     ReviewCorrection.detail == detail,
                                                     ReviewCorrection.created_by == user.id))
     if corr is None:
         corr = ReviewCorrection(id=new_id("corr"), matter_id=matter_id, detail=detail, value=value,
-                                note=body.get("note") or "", created_by=user.id)
+                                note=note, created_by=user.id)
         db.add(corr)
     else:
         corr.value = value
-        corr.note = body.get("note") or ""
+        corr.note = note
         corr.updated_at = utcnow()
     log(db, matter_id, user.id, "review_table.correction", "correction", corr.id, {"detail": detail})
     db.commit()
@@ -578,6 +617,8 @@ def create_context(matter_id: str, body: dict, user=Depends(get_current_user), d
     text = (body.get("text") or "").strip()
     if not title or not text:
         raise bad_request("INVALID_CONTEXT", "title and text are required")
+    if len(title) > 200 or len(text) > 4000:
+        raise bad_request("INVALID_CONTEXT", "title max 200 chars and text max 4000 chars")
     if body.get("source_file_id"):
         f = db.get(StoredFile, body["source_file_id"])
         if f is None or f.matter_id != matter_id:
@@ -611,8 +652,13 @@ def update_context(ctx_id: str, body: dict, user=Depends(get_current_user), db: 
     matter, m, ctx = _ctx_access(db, user, ctx_id, "context")
     if ctx.status != "active":
         raise conflict("CONTEXT_SUPERSEDED", "Only the active version of a context item can be corrected; reload first")
-    new = _upd(db, ctx, text=(body.get("text") or "").strip() or None, title=(body.get("title") or "").strip() or None,
-               source_ref=(body.get("source_ref") or None), user_id=user.id)
+    text = (body.get("text") or "").strip() or None
+    title = (body.get("title") or "").strip() or None
+    source_ref = (body.get("source_ref") or "").strip() or None
+    if (text is not None and len(text) > 4000) or (title is not None and len(title) > 200) \
+            or (source_ref is not None and len(source_ref) > 200):
+        raise bad_request("INVALID_CONTEXT", "title max 200 chars and text max 4000 chars")
+    new = _upd(db, ctx, text=text, title=title, source_ref=source_ref, user_id=user.id)
     log(db, matter.id, user.id, "context.corrected", "context", new.id, {"root_id": ctx.root_id, "version": new.version})
     db.commit()
     return ctx_out(new)

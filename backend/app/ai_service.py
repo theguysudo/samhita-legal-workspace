@@ -87,7 +87,7 @@ def _validate_selection(head: Revision, selection: dict) -> dict:
     from .docx_io import block_text
 
     btxt = block_text(blk)
-    if not isinstance(start, int) or not isinstance(end, int) or not (0 <= start < end <= len(btxt)):
+    if (type(start) is not int or type(end) is not int or not (0 <= start < end <= len(btxt))):
         raise ValueError("selection offsets out of range")
     if text is None:
         text = btxt[start:end]
@@ -118,9 +118,11 @@ def deliver(db: Session, req: AIRequest, *, attempt: int | None = None, token: s
     db.refresh(req)
     existing = db.scalar(select(AIProposal).where(AIProposal.request_id == req.id, AIProposal.attempt == req.attempt))
     if req.status in ("cancelled", "stale", "completed"):
+        # After a retry the request is queued again; a late reply for an old attempt must still report stale_attempt.
+        reason = "stale_attempt" if (attempt is not None and attempt != req.attempt) else f"request_{req.status}"
         req.last_late_reply = {"attempt": attempt if attempt is not None else req.attempt, "mode": mode,
-                               "at": utcnow().isoformat(), "reason": f"request_{req.status}"}
-        return {"applied": False, "reason": f"request_{req.status}", "request": req,
+                               "at": utcnow().isoformat(), "reason": reason}
+        return {"applied": False, "reason": reason, "request": req,
                 "proposal": existing if req.status == "completed" else None}
     if attempt is not None and attempt != req.attempt:
         req.last_late_reply = {"attempt": attempt, "mode": mode, "at": utcnow().isoformat(), "reason": "stale_attempt"}
@@ -189,7 +191,8 @@ def _staleness(db: Session, req: AIRequest, user_id: str) -> str | None:
     branch = db.get(Branch, req.branch_id)
     if branch is None:
         return "branch_missing"
-    if branch.head_revision_id != req.input_revision_id:
+    doc = db.get(Document, req.document_id)
+    if doc is None or doc.matter_id != req.matter_id or branch.document_id != doc.id or branch.head_revision_id != req.input_revision_id:
         return "input_version_changed"
     head = db.get(Revision, branch.head_revision_id)
     sel = req.selection
@@ -260,12 +263,20 @@ def accept(db: Session, req: AIRequest, proposal: AIProposal, user) -> dict:
     branch = db.get(Branch, req.branch_id)
     head = db.get(Revision, branch.head_revision_id)
     sel = proposal  # block_id/start/end/old_text/proposed_text
-    new_blocks = []
+    new_blocks, found = [], False
     for b in head.blocks:
         if b["id"] == sel.block_id:
+            found = True
             new_blocks.append(_replace_in_block(b, sel.start, sel.end, sel.proposed_text))
         else:
             new_blocks.append(b)
+    if not found:
+        proposal.status = "stale"
+        proposal.stale_reason = "selection_changed"
+        req.status = "stale"
+        req.status_reason = "selection_changed"
+        return {"ok": False, "code": "PROPOSAL_STALE", "reason": "selection_changed",
+                "message": "Proposal cannot be applied: selection changed."}
     rev = save_revision(db, branch, user.id, new_blocks, kind="ai_accept",
                         note=f"Accepted AI rewrite {req.id} (attempt {proposal.attempt})", parent_id=head.id)
     proposal.status = "accepted"

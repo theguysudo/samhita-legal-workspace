@@ -23,11 +23,21 @@ def _load_dotenv(path: Path) -> None:
 def _secret_key_file(path: Path, factory) -> str:
     """Persist a generated local secret with 0600 permissions when no env key is set."""
     if path.exists():
-        return path.read_text(encoding="utf-8").strip()
+        try:
+            os.chmod(path, 0o600)
+        except OSError:  # pragma: no cover
+            pass
+        value = path.read_text(encoding="utf-8").strip()
+        if value:
+            return value
     path.parent.mkdir(parents=True, exist_ok=True)
     raw = factory()
     value = raw.decode() if isinstance(raw, bytes) else raw
-    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    except FileExistsError:
+        # Another process won the creation race; use its key instead of overwriting it.
+        return path.read_text(encoding="utf-8").strip()
     with os.fdopen(fd, "w", encoding="utf-8") as fh:
         fh.write(value)
     return value
@@ -57,10 +67,11 @@ class Settings:
             s.strip() for s in os.getenv("AI_ALLOWED_SERVICES", "demo").split(",") if s.strip()
         ]
         self.demo_password = os.getenv("DEMO_PASSWORD", "samhita-demo")
+        # Explicit origins only: wildcard + credentials is unsafe and rejected by browsers.
         self.cors_origins = [
             s.strip()
             for s in os.getenv("CORS_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000").split(",")
-            if s.strip()
+            if s.strip() and s.strip() != "*"
         ]
 
 

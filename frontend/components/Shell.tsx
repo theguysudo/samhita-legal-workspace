@@ -101,7 +101,8 @@ export function AppShell({ children, wide = false }: { children: React.ReactNode
   const visibleMatters = ready ? myMatters() : [];
   const isMatterRoute = pathname?.startsWith('/matter/');
   const activeMatterId = isMatterRoute ? pathname!.split('/')[2] : null;
-  const matterAllowed = !activeMatterId || visibleMatters.some((m) => m.id === activeMatterId);
+  // A matter route also requires the global access-removed notice to be acknowledged first (it explains the unsent offline edit).
+  const matterAllowed = !activeMatterId || (!revokedNotice && (visibleMatters.some((m) => m.id === activeMatterId) || state.team.some((t) => t.matter_id === activeMatterId && user && t.user_id === user.id && t.status === 'Removed')));
 
   if (!ready) {
     return (
@@ -246,7 +247,7 @@ export function AppShell({ children, wide = false }: { children: React.ReactNode
                   <h2 className="display text-[22px]">Access removed</h2>
                   <p className="mt-1.5 text-[13px] leading-relaxed text-ink-soft">
                     A partner removed your access to this matter while this tab was open. New reads, edits and live updates from this session are
-                    blocked. Any unsent text kept in this tab <strong>was not saved</strong> to the server.
+                    blocked. Any unsent text kept in this tab <strong>was not saved</strong> to the server — your pending edit stayed local and was not sent.
                   </p>
                 </div>
               </div>

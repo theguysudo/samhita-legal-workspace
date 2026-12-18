@@ -16,7 +16,9 @@ def make_engine(db_path=None):
         url = f"sqlite:///{settings.db_path}"
     else:
         url = db_path if str(db_path).startswith("sqlite:") else f"sqlite:///{db_path}"
-    eng = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30}, future=True)
+    # hide_parameters keeps document text/user data out of SQLAlchemy error messages and logs.
+    eng = create_engine(url, connect_args={"check_same_thread": False, "timeout": 30},
+                        future=True, hide_parameters=True)
 
     @event.listens_for(eng, "connect")
     def _pragmas(dbapi_conn, _record):  # pragma: no cover - driver hook
@@ -42,7 +44,17 @@ def get_db():
         db.close()
 
 
+def migrate_db(bind=None) -> None:
+    """Tiny forward migration for existing local SQLite files (create_all never alters tables)."""
+    eng = bind or engine
+    with eng.begin() as conn:
+        cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
+        if "token_version" not in cols:
+            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+
+
 def init_db() -> None:
     from . import models  # noqa: F401  (register tables)
 
     Base.metadata.create_all(bind=engine)
+    migrate_db()

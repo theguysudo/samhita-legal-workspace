@@ -135,7 +135,7 @@ export function ReviewTable({ matterId, docId, onOpenSource }: { matterId: strin
                 </div>
                 <Chip tone={status.tone}>{status.label}</Chip>
               </div>
-              <div className="grid gap-0 md:grid-cols-2">
+              <div className="grid gap-0">
                 <div className="space-y-2.5 p-4">
                   {rows.map((r) => (
                     <div key={r.id} className={`rounded-lg border px-3 py-2.5 ${r.kind === 'missing' ? 'border-seal/25 bg-seal/[0.035]' : r.kind === 'proposed' ? 'border-ochre/25 bg-ochre/[0.04]' : 'border-cobalt/20 bg-cobalt/[0.035]'}`}>
@@ -176,7 +176,7 @@ export function ReviewTable({ matterId, docId, onOpenSource }: { matterId: strin
                   )}
                 </div>
 
-                <div className="space-y-3 border-t hairline p-4 md:border-l md:border-t-0">
+                <div className="space-y-3 border-t hairline p-4">
                   <div>
                     <div className="eyebrow">Lawyer correction</div>
                     {corr ? (
@@ -185,7 +185,7 @@ export function ReviewTable({ matterId, docId, onOpenSource }: { matterId: strin
                           <Chip tone="moss">Lawyer correction — not partner approval</Chip>
                           <span className="text-[10.5px] text-ink-faint">{corr.date}</span>
                         </div>
-                        <div className="mt-1.5 flex items-baseline gap-2">
+                        <div className="mt-1.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
                           <span className="display text-[24px] leading-none">{corr.value}</span>
                           <span className="text-[11px] text-ink-faint">entered by {corr.author}</span>
                         </div>

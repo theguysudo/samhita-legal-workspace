@@ -23,7 +23,7 @@ from .models import (
     StoredFile, User, utcnow,
 )
 from .realtime import hub
-from .security import issue_token, load_encrypted, new_token, password_hash, token_hash, verify_password
+from .security import files_dir, issue_token, load_encrypted, new_token, password_hash, token_hash, verify_password
 
 router = APIRouter(prefix="/api")
 
@@ -32,12 +32,13 @@ router = APIRouter(prefix="/api")
 
 @router.post("/auth/login")
 def login(body: dict, db: Session = Depends(get_db)):
-    email = (body.get("email") or "").strip().lower()
-    password = body.get("password") or ""
+    email = body.get("email") if isinstance(body.get("email"), str) else ""
+    email = email.strip().lower()[:254]
+    password = body.get("password") if isinstance(body.get("password"), str) else ""
     user = db.scalar(select(User).where(User.email == email))
     if user is None or not user.active or not verify_password(password, user.password_hash):
         raise bad_request("INVALID_CREDENTIALS", "Invalid email or password")
-    token = issue_token(user.id, user.firm_id)
+    token = issue_token(user.id, user.firm_id, user.token_version)
     return {"access_token": token, "token_type": "bearer", "user": serialize_user(user)}
 
 
@@ -50,14 +51,24 @@ def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
 
 
 @router.post("/auth/change-password")
-def change_password(body: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+async def change_password(body: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     if not verify_password(body.get("current_password") or "", user.password_hash):
         raise bad_request("INVALID_CREDENTIALS", "Current password is incorrect")
     new = body.get("new_password") or ""
-    if len(new) < 8:
+    if not isinstance(new, str) or len(new) < 8 or len(new) > 256:
         raise bad_request("WEAK_PASSWORD", "New password must be at least 8 characters")
     user.password_hash = password_hash(new)
+    user.token_version = (user.token_version or 0) + 1  # revokes all existing sessions
     db.commit()
+    await hub.revoke_tokens(user.id, reason="password_changed")
+    return {"ok": True}
+
+
+@router.post("/auth/logout")
+async def logout(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
+    user.token_version = (user.token_version or 0) + 1
+    db.commit()
+    await hub.revoke_tokens(user.id, reason="logged_out")
     return {"ok": True}
 
 
@@ -228,15 +239,15 @@ def inv_status(inv: Invitation) -> str:
 @router.post("/matters/{matter_id}/invitations")
 def create_invitation(matter_id: str, body: dict, user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     mt, _ = require(db, user, matter_id, "manage_members")
-    email = (body.get("email") or "").strip().lower()
+    email = body.get("email").strip().lower() if isinstance(body.get("email"), str) else ""
     role = body.get("role") or "invited_reviewer"
-    if "@" not in email:
+    if "@" not in email or len(email) > 254:
         raise bad_request("INVALID_EMAIL", "A valid email is required")
     if role not in ("editor", "invited_reviewer"):
         raise bad_request("INVALID_ROLE", "Invitations may grant editor or invited_reviewer only")
     settings = get_settings()
     ttl_h = body.get("ttl_hours", settings.invitation_ttl_hours)
-    if not isinstance(ttl_h, (int, float)) or ttl_h <= 0 or ttl_h > 24 * 30:
+    if type(ttl_h) not in (int, float) or not (0 < ttl_h <= 24 * 30):
         raise bad_request("INVALID_TTL", "ttl_hours must be between 0 and 720")
     token = new_token()
     inv = Invitation(id="inv_" + secrets.token_hex(6), matter_id=matter_id, firm_id=mt.firm_id, email=email,
@@ -302,17 +313,25 @@ def accept_invitation(token: str, body: dict, db: Session = Depends(get_db)):
         if user.email.lower() != inv.email:
             raise forbidden("This invitation was issued to a different email address")
     else:
-        name = (body.get("name") or "").strip()
-        if not name:
-            raise bad_request("NAME_REQUIRED", "Your name is required")
+        name = body.get("name").strip() if isinstance(body.get("name"), str) else ""
+        if not name or len(name) > 200:
+            raise bad_request("NAME_REQUIRED", "Your name is required (max 200 chars)")
+        password = body.get("password") if isinstance(body.get("password"), str) else ""
         user = db.scalar(select(User).where(User.email == inv.email))
         if user is None:
+            if len(password) < 8:
+                raise bad_request("WEAK_PASSWORD", "Password must be at least 8 characters")
             user = User(id="u_" + secrets.token_hex(5), firm_id=inv.firm_id, name=name, email=inv.email,
-                        role=inv.role, password_hash=password_hash(body.get("password") or new_token()))
+                        role=inv.role, password_hash=password_hash(password), token_version=0)
             db.add(user)
             db.flush()
         elif user.firm_id != inv.firm_id:
-            raise conflict("CROSS_FIRM", "This email already belongs to another firm")
+            # Same generic answer as an unknown link, so invitations cannot reveal firm membership.
+            raise bad_request("INVITATION_INVALID", "This invitation link is invalid, expired, or already used")
+        elif not user.active:
+            raise bad_request("INVITATION_INVALID", "This invitation link is invalid, expired, or already used")
+        elif not verify_password(password, user.password_hash):
+            raise bad_request("INVALID_CREDENTIALS", "Invalid email or password")
     # Atomic single-use claim: UPDATE ... WHERE used_at IS NULL AND revoked_at IS NULL AND expires_at > now.
     from sqlalchemy import update
     res = db.execute(
@@ -327,9 +346,12 @@ def accept_invitation(token: str, body: dict, db: Session = Depends(get_db)):
                                                          MatterMembership.matter_id == inv.matter_id))
     if existing is None:
         db.add(MatterMembership(user_id=user.id, matter_id=inv.matter_id, role=inv.role, added_by=inv.created_by))
+    elif existing.role not in ("partner", "editor") or (existing.role == "invited_reviewer" and inv.role == "editor"):
+        # Invitations may never silently downgrade an existing higher role (e.g. partner).
+        existing.role = inv.role
     log(db, inv.matter_id, user.id, "invitation.accepted", "invitation", inv.id, {"role": inv.role})
     db.commit()
-    access_token = issue_token(user.id, user.firm_id)
+    access_token = issue_token(user.id, user.firm_id, user.token_version)
     return {"ok": True, "matter_id": inv.matter_id, "role": inv.role, "user": serialize_user(user),
             "access_token": access_token, "token_type": "bearer"}
 
@@ -500,21 +522,34 @@ async def upload_file(matter_id: str, file: UploadFile = File(...), folder_id: s
         old = db.get(StoredFile, replaces_file_id)
         if old is None or old.matter_id != matter_id:
             raise not_found()
+    if source_revision is not None and (source_revision < 1 or source_revision > 100000):
+        raise bad_request("UPLOAD_REJECTED", "source_revision must be positive")
     data = await file.read(get_settings().max_upload_bytes + 1)
+    stored_path = None
     try:
         f = store_file(db, matter_id, file.filename or "upload", data, user.id, display_name=name,
                        folder_id=folder_id, source_id=source_id, source_revision=source_revision,
                        replaces_file_id=replaces_file_id)
+        stored_path = f.enc_path
+        doc = None
+        if import_document and f.kind == "docx":
+            from .file_service import create_document_from_file
+            doc = create_document_from_file(db, f, os.path.splitext(f.name)[0], user.id,
+                                            relation="replacement" if replaces_file_id else "initial")
+        log(db, matter_id, user.id, "file.uploaded", "file", f.id,
+            {"kind": f.kind, "size": f.size, "source_revision": f.source_revision, "document_id": doc.id if doc else None})
+        db.commit()
     except UploadError as exc:
+        db.rollback()
         raise bad_request("UPLOAD_REJECTED", str(exc))
-    doc = None
-    if import_document and f.kind == "docx":
-        from .file_service import create_document_from_file
-        doc = create_document_from_file(db, f, os.path.splitext(f.name)[0], user.id,
-                                        relation="replacement" if replaces_file_id else "initial")
-    log(db, matter_id, user.id, "file.uploaded", "file", f.id,
-        {"kind": f.kind, "size": f.size, "source_revision": f.source_revision, "document_id": doc.id if doc else None})
-    db.commit()
+    except Exception:
+        db.rollback()
+        if stored_path:
+            try:
+                (files_dir() / stored_path).unlink()
+            except OSError:
+                pass
+        raise
     return {"file": file_out(f, [doc] if doc else []), "document": {"id": doc.id, "title": doc.title} if doc else None}
 
 
@@ -574,9 +609,11 @@ def preview_file(file_id: str, user: User = Depends(get_current_user), db: Sessi
     _, _, f = file_access(db, user, file_id, "view")
     data = _file_bytes(f)
     if f.kind == "pdf":
+        # Inline PDFs are same-origin active content: frame-ancestors/Sandbox stop them scripting the app origin.
         return Response(content=data, media_type="application/pdf",
                         headers={"Content-Disposition": f'inline; filename="{f.id}.pdf"',
-                                 "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"})
+                                 "Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff",
+                                 "Content-Security-Policy": "default-src 'none'; frame-ancestors 'self'; sandbox"})
     # DOCX has no browser-native preview: return extracted blocks + text as JSON for the in-app paper preview.
     return {"file_id": f.id, "kind": f.kind, "label": "Older version" if f.archived else "Current version",
             "blocks": f.extracted_blocks or [], "text": f.extracted_text,

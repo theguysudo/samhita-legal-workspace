@@ -49,16 +49,13 @@ function EditorInner() {
   const { id: matterId } = useParams<{ id: string }>();
   const search = useSearchParams();
   const router = useRouter();
-  const { state, user, getMatter, getDoc, branchHead, saveRevision, updateState, logActivity, toast, roleIn, isMember, branchBlocks, undoAi } = useSamhita();
+  const { state, user, getMatter, getDoc, branchHead, saveRevision, updateState, logActivity, toast, roleIn, isMember, branchBlocks, ensureDocBranch } = useSamhita();
 
   const matter = getMatter(matterId);
   const matterDocs = state.files.filter((f) => f.matter_id === matterId && f.kind === 'docx' && f.source_id !== 'FOLDER');
   const initialDoc = search.get('doc') || matterDocs[0]?.id || '';
   const [docId, setDocId] = useState(initialDoc);
-  const [branchId, setBranchId] = useState<string>(() => {
-    const bs = state.branches.filter((b) => b.doc_id === initialDoc);
-    return (bs.find((b) => b.name === 'main') || bs[0])?.id || '';
-  });
+  const [branchId, setBranchId] = useState<string>('');
   const doc = getDoc(docId);
   const docBranches = useMemo(() => state.branches.filter((b) => b.doc_id === docId), [state.branches, docId]);
   const branch = docBranches.find((b) => b.id === branchId) || docBranches.find((b) => b.name === 'main') || docBranches[0];
@@ -69,6 +66,7 @@ function EditorInner() {
 
   const [blocks, setBlocks] = useState<Block[]>([]);
   const [revId, setRevId] = useState<string>('');
+  const [savedAtIso, setSavedAtIso] = useState<string>('');
   const [saveState, setSaveState] = useState<SaveState>('saved');
   const [lastSavedAt, setLastSavedAt] = useState<string>('');
   const [online, setOnline] = useState(true);
@@ -98,9 +96,17 @@ function EditorInner() {
   const fileInput = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedRevRef = useRef<string>('');
+  const editSeqRef = useRef(0);
+  const blockChangeSeq = useRef<Record<string, number>>({});
 
   const myMembership = state.team.find((t) => t.matter_id === matterId && t.user_id === user?.id && t.status === 'Active');
   const isMemberNow = !!myMembership;
+
+  // Imported DOCX without a branch yet → create main + r1 from its source blocks
+  useEffect(() => {
+    if (doc && doc.kind === 'docx' && !state.branches.some((b) => b.doc_id === doc.id)) ensureDocBranch(doc.id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [doc?.id, state.branches.length]);
 
   // Real browser online/offline state
   useEffect(() => {
@@ -118,19 +124,25 @@ function EditorInner() {
   useEffect(() => {
     if (!branch || !head) return;
     if (branchId !== branch.id) setBranchId(branch.id);
-    // Only overwrite local buffer when it matches head (no dirty offline text)
-    if (!savedRevRef.current || savedRevRef.current === head.id) {
-      setBlocks(clone(head.blocks));
+    // Load when the buffer is empty (initial mount / doc switch) or clean (no unsaved local changes).
+    const clean = !savedRevRef.current || (savedRevRef.current === head.id && pendingOps === 0);
+    if (clean && blocksRef.current.length === 0 || clean && savedRevRef.current !== head.id && pendingOps === 0) {
+      const loaded = clone(head.blocks);
+      blocksRef.current = loaded;
+      setBlocks(loaded);
       setRevId(head.id);
       savedRevRef.current = head.id;
       setSaveState('saved');
-      setLastSavedAt(new Date(head.created || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      setSavedAtIso(new Date(head.created || Date.now()).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }));
+      // only remount blocks when the head change came from outside (buffer differed from the new head)
+      setRenderEpoch((e) => e + 1);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [docId, branch?.id, head?.id]);
+  }, [docId, branch?.id, head?.id, pendingOps]);
 
-  const blocksRef = useRef(blocks);
-  blocksRef.current = blocks;
+  // blocksRef is the single live buffer. It is only overwritten by explicit loaders and structural edits —
+  // never re-synced from render state, so typing that hasn't re-rendered is never clobbered by a re-render.
+  const blocksRef = useRef<Block[]>(blocks);
   const headRevId = head?.id || '';
 
   // ---------- Persistence: Saved only after "server" confirms ----------
@@ -152,6 +164,15 @@ function EditorInner() {
         void baseBlocks;
       }
       setSaveState('saving');
+      const curHead = branchHead(branch.id);
+      if (curHead && JSON.stringify(curHead.blocks) === JSON.stringify(nextBlocks) && !kind) {
+        // Idempotent: identical content → no new revision, just confirm the save
+        savedRevRef.current = curHead.id;
+        setRevId(curHead.id);
+        setSaveState('saved');
+        setLastSavedAt(curHead.created ? new Date(curHead.created).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : '');
+        return true;
+      }
       const rev = saveRevision({ branchId: branch.id, blocks: nextBlocks, note: note || (kind === 'ai_undo' ? 'Undo AI rewrite' : 'Autosave'), kind: kind || 'edit' });
       if (!rev) {
         setSaveState('dirty');
@@ -194,6 +215,7 @@ function EditorInner() {
   );
 
   const applyEdit = (nextBlocks: Block[], note = 'Autosave') => {
+    editSeqRef.current += 1;
     if (!canEdit || !isMemberNow) {
       if (!isMemberNow) {
         setDeniedBanner(true);
@@ -215,7 +237,9 @@ function EditorInner() {
     const cur = state.team.find((t) => t.matter_id === matterId && t.user_id === user?.id && t.status === 'Active');
     if (!cur) {
       setSaveState('denied');
+      setDeniedBanner(true);
       setPendingOps(0);
+      setQueuedFor(null);
       return;
     }
     if (pendingOps > 0 && branch && doc) {
@@ -245,12 +269,13 @@ function EditorInner() {
 
   // When access is revoked while this editor is open: stop saving and show the banner
   useEffect(() => {
-    if (!isMemberNow && savedRevRef.current) {
+    if (!isMemberNow && (savedRevRef.current || pendingOps > 0)) {
+      // Access removed while this tab is open: new reads/writes are blocked immediately.
       setDeniedBanner(true);
-      if (pendingOps > 0) {
-        setSaveState('denied');
-        setPendingOps(0);
-      }
+      setSaveState('denied');
+      setPendingOps(0);
+      setQueuedFor(null);
+      if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isMemberNow]);
@@ -320,16 +345,23 @@ function EditorInner() {
     if (activeBlock === blockId) setActiveBlock(null);
   };
 
-  const addBlockAfter = (afterId: string | null) => {
+  const [busySave, setBusySave] = useState(false);
+  // bumped when the buffer is replaced from outside (AI accept, restore, branch switch, conflict resolution) so the uncontrolled blocks re-mount with the new text
+  const [renderEpoch, setRenderEpoch] = useState(0);
+  const addBlockAfter = (afterId: string | null, _caret = 0) => {
     if (!canEdit) return;
     const id = `b-new-${Date.now().toString(36)}`;
     const blk: Block = { id, type: 'paragraph', runs: [{ text: '' }] };
     const arr = [...blocksRef.current];
     const i = afterId ? arr.findIndex((b) => b.id === afterId) : arr.length - 1;
-    arr.splice(i + 1, 0, blk);
+    // never insert inside a trailing footer: new paragraphs go before a last italic-style footer unless the footer itself is active
+    const insertAt = i + 1 > arr.length ? arr.length : i + 1;
+    arr.splice(insertAt, 0, blk);
+    // the Enter keypress that triggered this may still fire blur on the previous block with its stale text; guard against overwriting the splice
+    editSeqRef.current += 1;
     applyEdit(arr, 'Added a paragraph');
     setActiveBlock(id);
-    setTimeout(() => document.getElementById(`blk-${id}`)?.focus(), 30);
+    setTimeout(() => { const el = document.getElementById(`blk-${id}`); if (el) { el.focus(); const r = document.createRange(); r.selectNodeContents(el); r.collapse(true); const sel = window.getSelection(); sel?.removeAllRanges(); sel?.addRange(r); } }, 60);
   };
 
   const insertClause = () => {
@@ -409,6 +441,7 @@ function EditorInner() {
       blocksRef.current = rev.blocks;
       savedRevRef.current = rev.id;
       setSaveState('saved');
+      setRenderEpoch((e) => e + 1);
       toast({ tone: 'ok', title: `Restored as revision ${rev.rev}`, body: `Saved as a new version after r${target.rev}; no earlier revision was changed.` });
       logActivity(matterId, 'Revision restored', `Text of r${target.rev} restored as new revision r${rev.rev} on ${branch.name}.`, 'edit');
     }
@@ -506,6 +539,8 @@ function EditorInner() {
     setDeniedBanner(false);
     setPendingOps(0);
     savedRevRef.current = '';
+    blocksRef.current = [];
+    setBlocks([]);
     const first = state.branches.find((b) => b.doc_id === docId && b.name === 'main') || state.branches.find((b) => b.doc_id === docId);
     if (first) setBranchId(first.id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -588,7 +623,7 @@ function EditorInner() {
           onChange={(e) => {
             if (pendingOps > 0) { toast({ tone: 'warn', title: 'Save or wait first', body: 'You have an unsaved edit on this branch. It saves in a moment.' }); }
             const b = docBranches.find((x) => x.id === e.target.value);
-            if (b) { savedRevRef.current = ''; setBranchId(b.id); setSelection(null); }
+            if (b) { savedRevRef.current = ''; setBranchId(b.id); setSelection(null); setRenderEpoch((e) => e + 1); }
           }}
         >
           {docBranches.map((b) => <option key={b.id} value={b.id}>{b.name}{b.name === 'main' ? ' (base)' : ''} · r{b.head_rev}</option>)}
@@ -607,7 +642,7 @@ function EditorInner() {
           <span className={`inline-flex items-center gap-1.5 text-[12px] font-semibold ${sl.tone}`} role="status" aria-live="polite">
             {saveState === 'saving' ? <Icon.Spinner size={13} /> : <span className={`dot ${sl.dot}`} />}
             {sl.label}
-            {saveState === 'saved' && lastSavedAt && <span className="font-normal text-ink-faint">· {lastSavedAt}</span>}
+            {saveState === 'saved' && savedAtIso && <span className="font-normal text-ink-faint">· {savedAtIso}</span>}
           </span>
         </div>
       </div>
@@ -743,7 +778,7 @@ function EditorInner() {
         </span>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_420px]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_470px]">
         {/* Draft surface */}
         <section className="min-w-0">
           <div className="overflow-hidden rounded-xl border hairline bg-paper-deep/50 shadow-card">
@@ -794,17 +829,20 @@ function EditorInner() {
                           contentEditable={canEdit && !deniedBanner}
                           suppressContentEditableWarning
                           spellCheck={false}
+                          // Uncontrolled: React renders the initial content only when the block identity/type changes.
+                          // All typing stays in the DOM; state and saved revisions are updated from the DOM on input/blur.
+                          key={`${b.id}-${b.type}-${renderEpoch}`}
                           className={`${typeCls} ${isFirstMeta ? 'mono !text-[11px] uppercase tracking-[0.08em] !text-ink-faint !leading-relaxed' : ''} ${!canEdit ? 'pointer-events-none' : ''} outline-none`}
-                          onFocus={() => setActiveBlock(b.id)}
+                          onFocus={() => { setActiveBlock(b.id); blockChangeSeq.current[b.id] = editSeqRef.current; }}
                           onBlur={(e) => {
-                            // Compare DOM text with stored text before saving to avoid redundant revisions
-                            const html = e.currentTarget.innerHTML;
-                            const nowRuns = htmlToRuns(html);
+                            // If a structural edit (Enter / add / move / delete) happened while this block was focused, its DOM node is stale — skip.
+                            if (blockChangeSeq.current[b.id] !== editSeqRef.current) return;
+                            const nowRuns = htmlToRuns(e.currentTarget.innerHTML);
                             const nowText = nowRuns.map((r) => r.text).join('');
                             if (nowText !== text || JSON.stringify(nowRuns) !== JSON.stringify(b.runs)) {
                               const next = blocksRef.current.map((x) => (x.id === b.id ? { ...x, runs: nowRuns } : x));
                               blocksRef.current = next;
-                              setBlocks(next);
+                              // keep pendingChanges ref in sync for focus-loss saves
                               scheduleSave(next, 'Edit');
                             }
                           }}
@@ -813,27 +851,46 @@ function EditorInner() {
                             const nowRuns = htmlToRuns(e.currentTarget.innerHTML);
                             const next = blocksRef.current.map((x) => (x.id === b.id ? { ...x, runs: nowRuns } : x));
                             blocksRef.current = next;
+                            setBlocks(next);
                             setSaveState((s) => (s === 'denied' || !canEdit ? s : online ? 'saving' : 'offline'));
+                            if (online && canEdit) {
+                              if (saveTimer.current) clearTimeout(saveTimer.current);
+                              setPendingOps(1);
+                              setQueuedFor({ branchId: branch.id, note: 'Edit' });
+                              saveTimer.current = setTimeout(() => {
+                                saveTimer.current = null;
+                                setBusySave(true);
+                                setTimeout(() => {
+                                  const ok = confirmSave(blocksRef.current, 'Autosave');
+                                  if (ok) { setPendingOps(0); setQueuedFor(null); }
+                                }, 240);
+                              }, 650);
+                            } else if (!online && canEdit) {
+                              setPendingOps(1);
+                              setQueuedFor({ branchId: branch.id, note: 'Edit' });
+                            }
                           }}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter' && !e.shiftKey) {
-                              // Enter creates a new paragraph rather than a <div> inside the block
+                              // Commit current text, capture caret offset, then hand over to React: Enter adds a paragraph
+                              // (Shift+Enter inserts a line break via the browser).
                               e.preventDefault();
-                              (e.currentTarget as HTMLElement).blur();
-                              addBlockAfter(b.id);
+                              const el = e.currentTarget as HTMLElement;
+                              const nowRuns = htmlToRuns(el.innerHTML);
+                              const next = blocksRef.current.map((x) => (x.id === b.id ? { ...x, runs: nowRuns } : x));
+                              blocksRef.current = next;
+                              editSeqRef.current += 1;
+                              addBlockAfter(b.id, nowRuns.map((r) => r.text).join('').length);
                             }
                           }}
-                          style={{ whiteSpace: 'pre-wrap', minHeight: '1.5em' }}
-                        >
-                          {b.type === 'bullet' && <span className="mr-2 inline-block select-none font-bold text-cobalt" contentEditable={false} aria-hidden>•</span>}
-                          {b.type === 'numbered' && <span className="mono mr-2 inline-block select-none text-[13px] font-semibold text-cobalt" contentEditable={false} aria-hidden>{blocks.slice(0, idx + 1).filter((x) => x.type === 'numbered').length}.</span>}
-                          {b.runs.map((r, ri) => {
-                            const inner = r.text; // plain text keeps caret stable; formatting applied via toolbar writes nested <strong>/<em>
-                            if (r.italic) return <em key={ri}>{inner}</em>;
-                            if (r.bold) return <strong key={ri} className="font-semibold">{inner}</strong>;
-                            return <React.Fragment key={ri}>{inner}</React.Fragment>;
-                          })}
-                        </div>
+                          dangerouslySetInnerHTML={(() => {
+                            const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+                            let html = b.runs.map((r) => { let t = esc(r.text); if (r.italic) t = `<em>${t}</em>`; if (r.bold) t = `<strong class="font-semibold">${t}</strong>`; return t; }).join('');
+                            if (b.type === 'bullet') html = `<span class="mr-2 inline-block select-none font-bold text-cobalt" contenteditable="false">•</span>` + html;
+                            if (b.type === 'numbered') html = `<span class="mono mr-2 inline-block select-none text-[13px] font-semibold text-cobalt" contenteditable="false">${blocks.slice(0, idx + 1).filter((x) => x.type === 'numbered').length}.</span>` + html;
+                            return { __html: html };
+                          })()}
+                        />
 
                         {/* Block rail: comment count + hover actions */}
                         <div className="pointer-events-none absolute -right-1 top-0 flex -translate-x-full items-center gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100">
@@ -1033,7 +1090,7 @@ function EditorInner() {
 
               {rightTab === 'review' && <ReviewTable matterId={matterId} docId={docId} onOpenSource={(sourceId, blockId, quote) => setSourcePreview({ fileId: sourceId, blockId, quote })} />}
 
-              {rightTab === 'ai' && <AiComposer matterId={matterId} docId={docId} branchId={branch.id} selection={selection} onClearSelection={() => setSelection(null)} />}
+              {rightTab === 'ai' && <AiComposer matterId={matterId} docId={docId} branchId={branch.id} selection={selection} onClearSelection={() => setSelection(null)} onApplied={() => setRenderEpoch((e) => e + 1)} />}
             </div>
           </div>
 

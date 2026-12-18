@@ -1,6 +1,7 @@
 """Passwords, JWT, encrypted file storage. Stdlib + cryptography + PyJWT."""
 import hashlib
 import hmac
+import os
 import secrets
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -28,12 +29,13 @@ def verify_password(password: str, stored: str) -> bool:
         return False
 
 
-def issue_token(user_id: str, firm_id: str | None) -> str:
+def issue_token(user_id: str, firm_id: str | None, token_version: int = 0) -> str:
     s = get_settings()
     now = datetime.now(timezone.utc)
     payload = {
         "sub": user_id,
         "firm": firm_id,
+        "ver": int(token_version),
         "iat": now,
         "exp": now + timedelta(minutes=s.jwt_expire_minutes),
     }
@@ -42,7 +44,8 @@ def issue_token(user_id: str, firm_id: str | None) -> str:
 
 def decode_token(token: str) -> dict:
     s = get_settings()
-    return jwt.decode(token, s.jwt_secret, algorithms=["HS256"])
+    return jwt.decode(token, s.jwt_secret, algorithms=["HS256"],
+                      options={"require": ["sub", "iat", "exp"]})
 
 
 def token_hash(token: str) -> str:
@@ -80,17 +83,20 @@ def save_encrypted(data: bytes) -> tuple[str, str]:
     enc = _fernet().encrypt(data)
     name = f"{secrets.token_hex(16)}.enc"
     path = files_dir() / name
-    path.write_bytes(enc)
-    try:
-        path.chmod(0o600)
-    except OSError:  # pragma: no cover
-        pass
+    # O_EXCL|0600: never briefly world-readable and never overwrites an existing blob.
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as fh:
+        fh.write(enc)
     return name, sha256_bytes(enc)
 
 
 def load_encrypted(rel_path: str) -> bytes:
-    path = (files_dir() / rel_path).resolve()
-    if files_dir().resolve() not in path.parents or not path.exists():
+    # enc_path is a bare filename inside files_dir; reject absolute paths and traversal/symlink escapes.
+    if not isinstance(rel_path, str) or not rel_path or "/" in rel_path or "\\" in rel_path or rel_path in (".", ".."):
+        raise FileNotFoundError(rel_path)
+    base = files_dir().resolve()
+    path = (base / rel_path).resolve()
+    if path.parent != base or not path.is_file():
         raise FileNotFoundError(rel_path)
     try:
         return _fernet().decrypt(path.read_bytes())

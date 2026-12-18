@@ -43,9 +43,21 @@ export type MergeRow = {
   outcome: 'unchanged' | 'ours' | 'theirs' | 'conflict' | 'both-added' | 'deleted-ours' | 'deleted-theirs';
 };
 
-const labelOf = (b: Block | undefined): string => {
+const CLAUSE_NAMES: { re: RegExp; name: string }[] = [
+  { re: /liabil/i, name: 'Liability cap' },
+  { re: /effective/i, name: 'Effective date' },
+  { re: /notice/i, name: 'Notice period' },
+  { re: /confidential/i, name: 'Confidentiality' },
+  { re: /parties/i, name: 'Parties' },
+  { re: /header/i, name: 'Document header' },
+  { re: /footer/i, name: 'Closing note' },
+];
+const labelOf = (b: Block | undefined, id?: string): string => {
   if (!b) return 'Removed block';
   const t = blockText(b);
+  const key = id || b.id;
+  const named = CLAUSE_NAMES.find((c) => c.re.test(key)) || CLAUSE_NAMES.find((c) => c.re.test(t.slice(0, 90)) && c.name !== 'Document header' && c.name !== 'Closing note');
+  if (named) return named.name;
   if (b.type === 'heading') return t.replace(/^\d+\.\s*/, '');
   if (b.type === 'title') return 'Title';
   return t.length > 44 ? t.slice(0, 41) + '…' : t || 'Empty paragraph';
@@ -206,7 +218,8 @@ export function threeWayMerge(revs: BranchRevisionLike[], oursHeadId: string, th
 
   for (const id of order) {
     const b = baseMap.get(id), o = oursMap.get(id), t = theirsMap.get(id);
-    const clauseLabel = labelOf(o || t || b);
+    const clauseLabel = labelOf(o || t || b, id);
+    const isAddHeading = (o || t) && !b && !!o && !!t && (o.type === 'heading' || t.type === 'heading') ? true : false;
     const oChanged = !same(b, o);
     const tChanged = !same(b, t);
     if (!oChanged && !tChanged) {
@@ -321,4 +334,13 @@ export function combinedHash(blocks: Block[], oursRevId: string, theirsRevId: st
     h2 = Math.imul(h2 + c, 0x85ebca6b) >>> 0;
   }
   return ('c' + h1.toString(16).padStart(8, '0') + h2.toString(16).padStart(8, '0')).slice(0, 13);
+}
+
+/** The headline value in a clause (amount, date or number of days) for compact layer/option cards. */
+export function salientValue(b?: Block): string {
+  if (!b) return '—';
+  const t = blockText(b);
+  const m = t.match(/INR\s?[\d,]+/i) || t.match(/\d{1,2}\s+(?:June|July)\s+\d{4}/i) || t.match(/\d+\s+(?:calendar\s+)?days/i);
+  if (m) return m[0].replace(/INR\s?/i, 'INR ');
+  return t.length > 34 ? t.slice(0, 31) + '…' : t || '—';
 }

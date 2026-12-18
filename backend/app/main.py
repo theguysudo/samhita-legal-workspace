@@ -16,6 +16,8 @@ from .models import Branch, Document, Matter, Revision, User
 from .realtime import Conn, hub
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
+# uvicorn's default access log includes the query string; WS clients pass ?token= there, so silence it.
+logging.getLogger("uvicorn.access").setLevel(logging.WARNING)
 log = logging.getLogger("vaidh")
 
 # Operational logs carry only request id, method, path (ids), status and latency — never bodies, text or tokens.
@@ -41,6 +43,13 @@ async def access_log(request: Request, call_next):
     rid = uuid.uuid4().hex[:8]
     response = await call_next(request)
     response.headers["X-Request-Id"] = rid
+    # Baseline hardening headers; endpoints may tighten Cache-Control/CSP for downloads.
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+    if request.url.path.startswith("/api/"):
+        response.headers.setdefault("Cache-Control", "no-store")
     # Path only (IDs live in the path); query strings and bodies are never logged.
     log.info("req=%s %s %s -> %s", rid, request.method, request.url.path, response.status_code)
     if response.status_code in (401, 403, 404):
@@ -139,20 +148,41 @@ async def ws_branch(ws: WebSocket, branch_id: str):
                             "head_revision_id": b.head_revision_id})
         await hub.join(conn)
         while True:
-            msg = await ws.receive_json()
-            mtype = msg.get("type")
-            # Re-check permission on every inbound message: revocation applies even before the socket is closed.
+            try:
+                msg = await ws.receive_json()
+            except WebSocketDisconnect:
+                raise
+            except Exception:
+                # Malformed JSON/oversize frame: generic error, close uncleanly (never leak parser details).
+                try:
+                    await ws.send_json({"type": "error", "code": "INVALID_MESSAGE", "message": "Invalid message"})
+                    await ws.close(code=4400)
+                except Exception:
+                    pass
+                return
+            mtype = msg.get("type") if isinstance(msg, dict) else None
+            # Re-check authentication, token revocation, active flag and membership on every inbound message.
             db.expire_all()
             b2 = db.get(Branch, branch_id)
             cur_user = db.get(User, user.id)
+            token_ok = False
+            try:
+                from .deps import _user_from_token
+                token_ok = _user_from_token(db, ws.state.token) is not None
+            except Exception:
+                token_ok = False
             try:
                 from .deps import access as _access
-                _, m2 = _access(db, cur_user, matter.id)
+                _, m2 = _access(db, cur_user, matter.id) if cur_user is not None else (None, None)
             except Exception:
                 m2 = None
-            if m2 is None or not has_cap(m2, "view"):
+            if not token_ok or m2 is None or not has_cap(m2, "view"):
                 await ws.send_json({"type": "access_revoked", "reason": "membership_removed"})
                 await ws.close(code=4403)
+                return
+            if b2 is None or b2.document_id != doc.id:
+                await ws.send_json({"type": "access_revoked", "reason": "branch_removed"})
+                await ws.close(code=4404)
                 return
             if mtype == "sync_state":
                 state = msg.get("state")

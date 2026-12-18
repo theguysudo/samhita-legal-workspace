@@ -48,6 +48,9 @@ def _user_from_token(db: Session, token: str) -> User | None:
     user = db.get(User, payload.get("sub"))
     if user is None or not user.active:
         return None
+    # Token revocation: password change / explicit logout bumps token_version; stale tokens are dead.
+    if int(payload.get("ver", 0)) != int(getattr(user, "token_version", 0) or 0):
+        return None
     return user
 
 
@@ -59,14 +62,21 @@ def get_current_user(request: Request, db: Session = Depends(get_db)) -> User:
     user = _user_from_token(db, token)
     if user is None:
         raise HTTPException(status_code=401, detail={"code": "UNAUTHENTICATED", "message": "Login required"})
+    request.state.token = token
     return user
 
 
 def ws_user(db: Session, ws: WebSocket) -> User | None:
-    token = ws.query_params.get("token") or ws.headers.get("authorization", "").replace("Bearer ", "").strip()
+    token = ws.query_params.get("token")
+    if not token:
+        auth = ws.headers.get("authorization", "")
+        token = auth[7:].strip() if auth.lower().startswith("bearer ") else None
     if not token:
         return None
-    return _user_from_token(db, token)
+    user = _user_from_token(db, token)
+    if user is not None:
+        ws.state.token = token
+    return user
 
 
 def access(db: Session, user: User, matter_id: str) -> tuple[Matter, MatterMembership]:
@@ -138,10 +148,36 @@ def comment_access(db: Session, user: User, comment_id: str, cap: str = "view"):
     return matter, m, doc, b, c
 
 
+# Activity metadata is an audit index, never a copy of document content or secrets.
+_SAFE_LOG_KEYS = {"document_id", "branch_id", "from_branch_id", "into_branch_id", "input_revision_id",
+                  "source_revision_id", "target_revision_id", "base_revision_id", "ours_revision_id",
+                  "theirs_revision_id", "restored_from", "parent_id", "revision_id", "merged_revision_id",
+                  "request_id", "review_request_id", "preview_id", "approval_id", "comment_id", "conflict_id",
+                  "root_id", "op_id", "block_id", "branch_name", "kind", "size", "version", "attempt",
+                  "service", "role", "old_role", "new_role", "applied", "reason", "auto_merged", "unresolved",
+                  "choice", "expires_at", "combined_hash", "target_branch_id", "document_id", "replaces_file_id"}
+
+
+def _safe_meta(meta: dict | None) -> dict:
+    out = {}
+    for k, v in (meta or {}).items():
+        if k not in _SAFE_LOG_KEYS:
+            continue
+        if k == "reason" and not isinstance(v, str):
+            continue
+        if k == "reason":
+            # stale_reason codes are short; resolution reasons may quote case text, so never log those.
+            v = v[:40]
+        if k == "op_id" and v is not None:
+            v = str(v)[:80]
+        out[k] = v
+    return out
+
+
 def log(db: Session, matter_id: str, actor_id: str | None, action: str,
         entity_type: str = "", entity_id: str = "", meta: dict | None = None) -> None:
     db.add(Activity(matter_id=matter_id, actor_id=actor_id, action=action,
-                    entity_type=entity_type, entity_id=entity_id or "", meta=meta or {}))
+                    entity_type=entity_type, entity_id=entity_id or "", meta=_safe_meta(meta)))
 
 
 def serialize_user(u: User) -> dict:

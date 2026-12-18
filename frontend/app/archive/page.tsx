@@ -14,7 +14,7 @@ import { Icon } from '@/components/icons';
 // Figma motion spec: shelf tween 0.72s power3.out, spine lift 0.42s, ink sheet clip 0.62s power3.out).
 
 type BookStyle = { bg: string; fg: string; sub: string; rule: string; top: string; border: string; pages: string; pagesOpacity: number };
-type BookLook = { cover: string[]; tag: string; sub: string; style: BookStyle };
+type BookLook = { cover: string[]; title: string; tag: string; sub: string; style: BookStyle };
 
 // Spine treatments lifted from the Figma shelf: paper, mustard, cobalt, ink, seal (and a moss variant for the sixth colour token).
 const SPINES: Record<string, BookStyle> = {
@@ -34,10 +34,12 @@ const splitTitle = (title: string): string[] => {
   return [words.slice(0, mid).join(' '), words.slice(mid).join(' ')];
 };
 
+// Rotate the five Figma spine treatments across the 8-object shelf so every colour token appears.
+const COLOR_CYCLE: Record<string, keyof typeof SPINES> = { 'arc-01': 'cobalt', 'arc-02': 'paper', 'arc-03': 'ink', 'arc-04': 'seal', 'arc-05': 'ochre', 'arc-06': 'ink', 'arc-07': 'paper', 'arc-08': 'cobalt' };
 const lookOf = (item: ArchiveItem): BookLook => {
-  const style = SPINES[item.color] || SPINES.cobalt;
+  const style = SPINES[COLOR_CYCLE[item.id] || item.color] || SPINES.cobalt;
   const kindTag = /Statute/i.test(item.repo) ? 'SR' : 'RPT';
-  return { cover: splitTitle(item.title), tag: `${kindTag} · ${item.tag.slice(0, 4).toUpperCase()}`, sub: `${item.year} · ${item.pages} pp`, style };
+  return { cover: splitTitle(item.title), title: item.title, tag: `${kindTag} · ${item.tag.slice(0, 4).toUpperCase()}`, sub: `${item.year} · ${item.pages} pp`, style };
 };
 
 /** Halftone dot arc used behind the shelf in the Figma stage. */
@@ -718,7 +720,7 @@ export default function ArchivePage() {
                         {/* tag */}
                         <span className="mono absolute left-[9px] top-[15px] text-[8px] font-medium uppercase tracking-[0.08em]" style={{ color: b.style.sub }} aria-hidden>{b.tag}</span>
                         {/* title — Newsreader, 15px/19px, wraps within the spine */}
-                        <span className="display absolute left-[8px] right-[11px] top-[34px] block overflow-hidden text-[15px] leading-[19px] 2xl:text-[16px]" style={{ maxHeight: 148, color: b.style.fg, fontWeight: 600, letterSpacing: '-0.01em' }} aria-hidden>
+                        <span className="display absolute left-[8px] right-[11px] top-[33px] block overflow-hidden text-[13.5px] leading-[16.5px] 2xl:text-[14.5px]" style={{ maxHeight: 136, color: b.style.fg, fontWeight: 500, letterSpacing: '-0.01em', wordBreak: 'keep-all', overflowWrap: 'normal' }} aria-hidden>
                           {b.cover.map((line, k) => <span key={k} className={`block ${/[ऀ-ॿ]/.test(line) ? 'hindi text-[16px] font-bold leading-[24px]' : ''}`}>{line}</span>)}
                         </span>
                         {/* rule + sub anchored to bottom */}
@@ -726,10 +728,6 @@ export default function ArchivePage() {
                         <span className="mono absolute bottom-[14px] left-[8px] right-[8px] block text-[7px] leading-[10px] tracking-[0.02em]" style={{ color: b.style.sub }} aria-hidden>{b.sub}</span>
                         {/* pages strip on right */}
                         <span className="absolute bottom-[7px] right-[7px] top-[7px] w-[4px] rounded-[1px]" style={{ background: b.style.pages, opacity: b.style.pagesOpacity }} aria-hidden />
-                        {/* active callout pill */}
-                        <span className={`pointer-events-none absolute -top-[34px] left-1/2 z-20 -translate-x-1/2 whitespace-nowrap rounded-full px-2.5 py-1 text-[9.5px] font-semibold uppercase tracking-[0.1em] transition-all duration-300 ${isActive ? 'bg-ink text-paper-soft opacity-100' : 'translate-y-1 bg-ink text-paper-soft opacity-0'}`} aria-hidden>
-                          {isActive ? 'Click to open' : it.year}
-                        </span>
                       </button>
                     );
                   })}
@@ -787,7 +785,7 @@ export default function ArchivePage() {
                   <div className="relative h-[94px] w-[64px] shrink-0 overflow-hidden rounded-md" style={{ background: activeBook.style.bg, color: activeBook.style.fg }}>
                     <div className="h-2 w-full" style={{ background: activeBook.style.top }} />
                     <div className="mono px-2 pt-2 text-[9px] font-medium uppercase tracking-[0.06em]" style={{ color: activeBook.style.sub }}>{activeBook.tag}</div>
-                    <div className="display px-2 pt-2 text-[10px] leading-[19px]">{activeBook.cover[0]}</div>
+                    <div className="display truncate px-2 pt-2 text-[10px] leading-[19px]">{activeBook.title}</div>
                     <div className="mono absolute bottom-2 left-2 right-1 text-[7px] uppercase tracking-[0.04em]" style={{ color: activeBook.style.sub }}>{activeBook.sub}</div>
                   </div>
                   <div className="min-w-0 flex-1">
@@ -806,8 +804,8 @@ export default function ArchivePage() {
               {/* Ink bleed detail card (dark) */}
               <div className="arc-card relative overflow-hidden rounded-2xl bg-ink p-5 text-paper-soft shadow-card">
                 {/* seal bleeds off the bottom-right corner */}
-                <div className="pointer-events-none absolute -bottom-[86px] -right-[92px] opacity-95">
-                  <MergeSeal size={300} glyph={activeItem.year === '1998' ? '§' : '§'} />
+                <div className="pointer-events-none absolute -bottom-[96px] -right-[86px] opacity-90">
+                  <MergeSeal size={268} glyph="§" />
                 </div>
                 <div className="relative z-10 flex h-full flex-col">
                   <div className="mono text-[9.5px] font-medium uppercase tracking-[0.08em] text-mustard">Detail · ink bleed · {activeItem.tag}</div>

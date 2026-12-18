@@ -8,7 +8,7 @@ import { MatterHeader, MatterShell } from '@/components/MatterTabs';
 import { Chip } from '@/components/Shell';
 import { Icon } from '@/components/icons';
 import { Block, Branch, USERS, blockText } from '@/lib/demo';
-import { applyResolutions as applyRes, combinedHash, threeWayMerge, MergeRow, Conflict } from '@/lib/merge';
+import { applyResolutions as applyRes, combinedHash, threeWayMerge, MergeRow, Conflict, salientValue } from '@/lib/merge';
 
 type Res = { choice: 'ours' | 'theirs' | 'both' | 'custom'; custom?: string; reason: string };
 const applyResolutions = (blocks: Parameters<typeof applyRes>[0], conflicts: MergeConflict[], res: Record<string, Res>) => applyRes(blocks, conflicts as unknown as Conflict[], res);
@@ -111,15 +111,15 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
 
       {/* leader lines */}
       {leaders.map((l, i) => (
-        <div key={i} className="pointer-events-none absolute" style={{ left: l.x1, top: l.y2, width: 1.5, height: Math.max(0, l.y1 - l.y2), background: cards[i].color, opacity: hover === null || hover === i ? 0.85 : 0.25, transition: 'opacity 200ms ease' }} />
+        <div key={i} className="pointer-events-none absolute" style={{ left: l.x1, top: l.y2, width: 1.5, height: Math.max(0, l.y1 - l.y2), background: cards[i].color, opacity: hover === null || hover === i ? 0.6 : 0.15, transition: 'opacity 200ms ease' }} />
       ))}
 
       {cards.map((c, i) => (
         <div
           key={c.key}
           ref={(el) => { cardRefs.current[i] = el; }}
-          className="stack-card absolute top-[70px] h-[148px] w-[216px] origin-bottom rounded-[9px] border border-[#b9b0a0] bg-paper-soft shadow-[0_16px_26px_-18px_rgba(20,20,20,0.55)]"
-          style={{ left: 26 + i * 178, zIndex: 10 + i * 10, transform: `rotate(${c.rot}deg) translateY(${i === 1 ? -10 : i === 2 ? -18 : 0}px)`, borderTop: `3px solid ${c.color}` }}
+          className="stack-card absolute top-[62px] h-[142px] w-[192px] origin-bottom overflow-hidden rounded-[9px] border border-[#b9b0a0] bg-paper-soft shadow-[0_16px_26px_-18px_rgba(20,20,20,0.55)]"
+          style={{ left: 18 + i * 202, zIndex: 10 + i * 10, transform: `rotate(${c.rot}deg) translateY(${i === 1 ? -8 : i === 2 ? -14 : 0}px)`, borderTop: `3px solid ${c.color}` }}
           onMouseEnter={() => setHover(i)}
         >
           <div className="flex items-center justify-between px-2.5 pt-2">
@@ -129,23 +129,27 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
             </span>
           </div>
           <div className="px-2.5 pt-1">
-            <div className="display truncate text-[15px] leading-tight text-ink">{c.title}</div>
+            <div className="display truncate text-[14px] leading-tight text-ink">{c.title}</div>
             <div className="mono mt-0.5 text-[8px] uppercase tracking-[0.06em] text-ink-faint">{c.sub}</div>
           </div>
           <div className="mt-2 space-y-[3px] px-2.5">
-            {rows.filter((r) => (c.key === 'base' || c.key === 'ours') ? r.outcome !== 'unchanged' || r.blockId.match(/effective|liability|notice|confidential/) : r.outcome !== 'unchanged' && r.outcome !== 'ours').slice(0, 5).map((r) => (
-              <div key={r.blockId} className="flex items-center gap-1.5 text-[9.5px] leading-[13px] text-ink-soft">
-                <span className="h-1 w-1 shrink-0 rounded-full" style={{ background: c.color }} />
-                <span className="truncate"><span className="font-semibold text-ink">{r.clauseLabel}</span> · {c.key === 'base' ? (r.base ? blockText(r.base) : '—') : c.key === 'ours' ? (r.ours ? blockText(r.ours) : 'Removed') : (r.theirs ? blockText(r.theirs) : 'Removed')}</span>
-              </div>
-            ))}
+            {rows.filter((r) => ['Effective date', 'Liability cap', 'Notice period', 'Confidentiality'].includes(r.clauseLabel) && (c.key === 'base' ? r.base : c.key === 'ours' ? r.ours : r.theirs)?.type !== 'heading').slice(0, 4).map((r) => {
+              const blk = c.key === 'base' ? r.base : c.key === 'ours' ? r.ours : r.theirs;
+              const changed = c.key === 'base' ? false : c.key === 'ours' ? r.outcome === 'ours' || r.outcome === 'conflict' : r.outcome === 'theirs' || r.outcome === 'conflict';
+              return (
+                <div key={r.blockId} className="flex items-center gap-1.5 text-[9.5px] leading-[13px] text-ink-soft">
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: changed ? c.color : 'rgba(20,20,20,0.18)' }} />
+                  <span className="truncate"><span className="font-semibold text-ink">{r.clauseLabel}</span> · {salientValue(blk)}</span>
+                </div>
+              );
+            })}
           </div>
         </div>
       ))}
 
       {/* tap dots + labels */}
       {cards.map((c, i) => (
-        <div key={c.key} className="absolute bottom-[12px] z-40 flex flex-col items-center" style={{ left: 40 + i * 178 }}>
+        <div key={c.key} className="absolute bottom-[6px] z-40 flex w-[100px] flex-col items-center" style={{ left: 18 + i * 202 + 96 - 50 }}>
           <div ref={(el) => { dotsRef.current[i] = el; }} className="h-2.5 w-2.5 rounded-full border-2 border-[#f1ede4]" style={{ background: c.color }} />
           <div className="mono mt-1 text-[8px] font-semibold uppercase tracking-[0.1em] text-ink-soft">{c.label}</div>
           <div className="mono text-[7.5px] text-ink-faint">LEAD-0{i + 1}</div>
@@ -163,7 +167,8 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
 
 function ChangeTable({ rows, conflicts, resolutions, targetName, sourceName, baseRev }: { rows: MergeRow[]; conflicts: MergeConflict[]; resolutions: Record<string, Res>; targetName: string; sourceName: string; baseRev: number | string }) {
   // Only show substantive clause rows (skip title/meta blocks when there are many rows)
-  const shown = rows.filter((r) => r.blockId !== 'b-title' && r.blockId !== 'b-header' && r.blockId !== 'b2-title' && r.blockId !== 'b2-header' && r.blockId !== 'b-parties' && r.blockId !== 'b2-parties' && r.blockId !== 'b-footer' && r.blockId !== 'b2-footer');
+  const shown = rows.filter((r) => r.blockId !== 'b-title' && r.blockId !== 'b-header' && r.blockId !== 'b2-title' && r.blockId !== 'b2-header' && r.blockId !== 'b-parties' && r.blockId !== 'b2-parties' && r.blockId !== 'b-footer' && r.blockId !== 'b2-footer')
+    .filter((r) => !(r.base && r.base.type === 'heading' && r.outcome === 'unchanged') && !(r.base && r.base.type === 'heading' && r.outcome === 'both-added'));
   const cell = (b?: Block) => (b ? blockText(b) : '—');
   return (
     <div className="rounded-2xl border border-line bg-paper-soft p-5 shadow-card">
@@ -249,9 +254,9 @@ function ResolvePath({ steps, note, noteTone = 'stale' }: { steps: { n: string; 
 function ConflictOptions({ conflict, res, custom, reason, targetName, sourceName, canEdit, onChoice, onCustom, onReason }: { conflict: MergeConflict; res?: Res; custom: string; reason: string; targetName: string; sourceName: string; canEdit: boolean; onChoice: (c: 'ours' | 'theirs' | 'both' | 'custom') => void; onCustom: (v: string) => void; onReason: (v: string) => void }) {
   const oTxt = conflict.ours ? blockText(conflict.ours) : 'Deleted in target';
   const tTxt = conflict.theirs ? blockText(conflict.theirs) : 'Deleted in source';
-  const options: { key: 'ours' | 'theirs'; title: string; value: string; tag: string; tone: string }[] = [
-    { key: 'ours', title: `${targetName}’s draft · rev ${state_rev(conflict)}`, value: oTxt, tag: 'target', tone: '#c9a227' },
-    { key: 'theirs', title: `${sourceName}’s draft · rev ${state_rev(conflict)}`, value: tTxt, tag: 'source', tone: '#1f3fb0' },
+  const options: { key: 'ours' | 'theirs'; title: string; value: string; full: string; tag: string; tone: string }[] = [
+    { key: 'ours', title: `${targetName}’s draft · target branch`, value: salientValue(conflict.ours), full: oTxt, tag: 'target', tone: '#c9a227' },
+    { key: 'theirs', title: `${sourceName}’s draft · source branch`, value: salientValue(conflict.theirs), full: tTxt, tag: 'source', tone: '#1f3fb0' },
   ];
   return (
     <div>
@@ -263,10 +268,13 @@ function ConflictOptions({ conflict, res, custom, reason, targetName, sourceName
               {(res?.choice === o.key) && <span className="h-2 w-2 rounded-full bg-cobalt" />}
             </span>
             <span className="min-w-0 flex-1">
-              <span className="block text-[11px] font-semibold text-ink">{o.title}</span>
-              <span className="display mt-0.5 block truncate text-[17px] leading-tight text-ink">{o.value}</span>
+              <span className="block truncate text-[11px] font-semibold text-ink">{o.title}</span>
+              <span className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
+                <span className="display whitespace-nowrap text-[17px] leading-tight text-ink">{o.value}</span>
+                <span className="mono shrink-0 rounded-full px-2 py-[3px] text-[8px] font-medium uppercase tracking-[0.08em]" style={{ background: `${o.tone}22`, color: o.key === 'ours' ? '#6b520d' : '#1f3fb0' }}>{o.tag} · proposed</span>
+              </span>
+              <span className="mt-0.5 block truncate text-[10.5px] text-ink-faint">{o.full}</span>
             </span>
-            <span className="mono shrink-0 rounded-full px-2 py-[3px] text-[8px] font-medium uppercase tracking-[0.08em]" style={{ background: `${o.tone}22`, color: o.key === 'ours' ? '#6b520d' : '#1f3fb0' }}>{o.tag} · proposed</span>
           </button>
         );
       })}
@@ -298,7 +306,7 @@ function state_rev(c: MergeConflict) {
 export default function MergeStudioPage() {
   const { id: matterId } = useParams<{ id: string }>();
   const search = useSearchParams();
-  const { state, user, roleIn, isMember, getMatter, branchHead, saveRevision, updateState, logActivity, toast, getDoc } = useSamhita();
+  const { state, user, roleIn, isMember, getMatter, branchHead, saveRevision, updateState, logActivity, toast, getDoc, ensureDocBranch } = useSamhita();
   const role = roleIn(matterId);
   const matter = getMatter(matterId);
   const isPartner = role === 'partner' && isMember(matterId);
@@ -331,7 +339,17 @@ export default function MergeStudioPage() {
   const [mergeFail, setMergeFail] = useState(false);
   const [busyAction, setBusyAction] = useState<string | null>(null);
   const [curChangedLabel, setCurChangedLabel] = useState<string | null>(null);
+  const [activeConflictId, setActiveConflictId] = useState<string | null>(null);
+  const setActiveConflict = (id: string) => { setActiveConflictId(id); if (latestPreview) { setLatestPreviewId(latestPreview.id); } };
+  const [latestPreviewId, setLatestPreviewId] = useState<string | null>(null);
   const playRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // ensure the selected docx has at least a main branch
+  useEffect(() => {
+    const d = state.files.find((f) => f.id === docId);
+    if (d && d.kind === 'docx' && !state.branches.some((b) => b.doc_id === docId)) ensureDocBranch(docId);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [docId, state.branches.length]);
 
   // keep target sane when doc changes
   useEffect(() => {
@@ -900,7 +918,7 @@ export default function MergeStudioPage() {
                     <div className="min-w-0">
                       {/* Header */}
                       {(() => {
-                        const conflict = live.conflicts.find((c) => !resolutions[c.id]?.choice) || live.conflicts.find((c) => !(resolutions[c.id]?.reason || '').trim()) || live.conflicts[0] || null;
+                        const conflict = (activeConflictId && live.conflicts.find((c) => c.id === activeConflictId)) || live.conflicts.find((c) => !resolutions[c.id]?.choice) || live.conflicts.find((c) => !(resolutions[c.id]?.reason || '').trim()) || live.conflicts[0] || null;
                         if (mergedApprovalForPreview || (staleApprovalForPreview && latestPreview && latestPreview.status !== 'merged')) {
                           // ---- STALE APPROVAL panel (frame 04c) or MERGED panel ----
                           if (mergedApprovalForPreview) {
@@ -954,25 +972,44 @@ export default function MergeStudioPage() {
                                   </li>
                                 ))}
                               </ol>
-                              {previewIsCurrent && latestPreview && latestPreview.conflicts.length > 0 && (
-                                <div className="mt-4 space-y-2">
-                                  {latestPreview.conflicts.map((c) => (
-                                    <div key={c.id} className="rounded-lg border border-line bg-paper/70 p-2.5 text-[11px]">
-                                      <div className="font-semibold">{c.clauseLabel}</div>
-                                      <div className="text-ink-faint line-through">old: {latestPreview.resolutions.find((r) => r.conflictId === c.id)?.reason || '—'}</div>
-                                      <div className="mt-0.5 text-ink-soft">now: target r{oursHead?.rev} “{blockText(c.ours || { id: '', type: 'paragraph', runs: [] })}” vs source r{theirsHead?.rev} “{blockText(c.theirs || { id: '', type: 'paragraph', runs: [] })}”</div>
+                              {/* Earlier approval is stale. If the new heads still clash, decide again on the NEW texts — old reasons stay in history only. */}
+                              {live.conflicts.length > 0 && (() => {
+                                const c0 = live.conflicts.find((c) => !resolutions[c.id]?.choice || !(resolutions[c.id]?.reason || '').trim()) || live.conflicts[0];
+                                const r0 = resolutions[c0.id];
+                                return (
+                                  <div className="mt-4 rounded-xl border border-seal/25 bg-seal/[0.025] p-3">
+                                    <div className="mono text-[8.5px] font-medium uppercase tracking-[0.1em] text-seal">Resolve again on the new heads · {c0.clauseLabel}</div>
+                                    <div className="mt-1 text-[11px] leading-snug text-ink-faint">
+                                      Old reason kept in history: <span className="line-through">{latestPreview?.resolutions.find((r) => r.conflictId === c0.id)?.reason || 'none recorded'}</span>
                                     </div>
-                                  ))}
-                                </div>
-                              )}
+                                    <div className="mt-2.5">
+                                      <ConflictOptions
+                                        conflict={c0}
+                                        res={r0}
+                                        custom={customText[c0.id] || (r0?.choice === 'custom' ? r0.custom || '' : '')}
+                                        reason={reasonDraft[c0.id] || r0?.reason || ''}
+                                        targetName={targetOwner}
+                                        sourceName={sourceOwner}
+                                        canEdit={canEdit}
+                                        onChoice={(choice) => {
+                                          setResolutions((prev) => {
+                                            const cur = prev[c0.id] || { choice, reason: '' };
+                                            return { ...prev, [c0.id]: { ...cur, choice, custom: choice === 'custom' ? (customText[c0.id] || cur.custom || blockText(c0.ours || c0.theirs || { id: '', type: 'paragraph', runs: [] })) : undefined } };
+                                          });
+                                          setActiveConflictId(c0.id);
+                                        }}
+                                        onCustom={(v) => { setCustomText((p) => ({ ...p, [c0.id]: v })); setResolutions((p) => ({ ...p, [c0.id]: { ...(p[c0.id] || { choice: 'custom' as const, reason: '' }), choice: 'custom' as const, custom: v } })); }}
+                                        onReason={(v) => { setReasonDraft((p) => ({ ...p, [c0.id]: v })); setResolutions((p) => ({ ...p, [c0.id]: { ...(p[c0.id] || { choice: 'theirs' as const }), reason: v } })); }}
+                                      />
+                                    </div>
+                                  </div>
+                                );
+                              })()}
                               <div className="mt-4 flex flex-wrap gap-2">
                                 {canEdit && (
-                                  <button className="btn btn-primary" onClick={() => { /* fresh flow: drop prior decisions and preview */ setResolutions({}); setMyReasons({}); generatePreview(); }} disabled={!live || !!busyAction || (live.conflicts.length > 0 && live.conflicts.some((c) => !(resolutions[c.id]?.reason || '').trim() && !latestPreview))}>
+                                  <button className="btn btn-primary" onClick={generatePreview} disabled={!live || !!busyAction || unresolvedConflicts.length > 0}>
                                     {busyAction === 'preview' ? <Icon.Spinner size={14} /> : <Icon.Refresh size={14} />} Generate fresh preview
                                   </button>
-                                )}
-                                {canEdit && !previewIsCurrent && live.conflicts.length > 0 && (
-                                  <button className="btn btn-sm" onClick={generatePreview} disabled={!!busyAction || unresolvedConflicts.length > 0}><Icon.Refresh size={12} /> Preview current heads</button>
                                 )}
                                 <button className="btn btn-sm btn-danger" onClick={() => mergeNow(latestPreview!)} title="The server rejects a stale approval even if someone retries the old merge request">
                                   <Icon.Stop size={12} /> Retry old merge (rejected)
@@ -982,8 +1019,8 @@ export default function MergeStudioPage() {
                             </>
                           );
                         }
-                        if (conflict) {
-                          // ---- CONFLICT panel (frame 04a) ----
+                        if (conflict && !(previewIsCurrent && latestPreview)) {
+                          // ---- CONFLICT panel (frame 04a) — shown only while no current preview exists for these heads ----
                           const r = resolutions[conflict.id];
                           const cIdx = live.conflicts.indexOf(conflict) + 1;
                           return (
@@ -1010,6 +1047,28 @@ export default function MergeStudioPage() {
                                   onCustom={(v) => { setCustomText((p) => ({ ...p, [conflict.id]: v })); setResolutions((p) => ({ ...p, [conflict.id]: { ...(p[conflict.id] || { choice: 'custom' as const, reason: '' }), choice: 'custom' as const, custom: v } })); }}
                                   onReason={(v) => { setReasonDraft((p) => ({ ...p, [conflict.id]: v })); setResolutions((p) => ({ ...p, [conflict.id]: { ...(p[conflict.id] || { choice: 'theirs' as const }), reason: v } })); }}
                                 />
+                              </div>
+                              {live.conflicts.length > 1 && (
+                                <div className="mt-4 flex flex-wrap gap-1.5">
+                                  {live.conflicts.map((c, i) => {
+                                    const okRes = !!(resolutions[c.id]?.choice && (resolutions[c.id]?.reason || '').trim());
+                                    return (
+                                      <button key={c.id} onClick={() => setActiveConflict(c.id)} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition ${c.id === conflict.id ? 'border-ink bg-ink text-paper-soft' : okRes ? 'border-moss/40 bg-moss/10 text-[#1f5a40]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>
+                                        {String(i + 1).padStart(2, '0')} {c.clauseLabel} · {okRes ? resolutions[c.id].choice : 'open'}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                              <div className="mt-4 flex flex-wrap items-center gap-2 border-t border-line pt-3.5">
+                                <button className="btn btn-primary" onClick={generatePreview} disabled={!canGenerate}>
+                                  {busyAction === 'preview' ? <Icon.Spinner size={14} /> : <Icon.Merge size={14} />} {latestPreview && previewIsCurrent ? 'Generate fresh preview' : 'Generate merge preview'}
+                                </button>
+                                <span className="text-[11.5px] leading-snug text-ink-soft">
+                                  {unresolvedConflicts.length === 0
+                                    ? `${live.conflicts.length} of ${live.conflicts.length} clash${live.conflicts.length > 1 ? 'es' : ''} resolved with a recorded reason. Generate the preview to lock the combined text and hash.`
+                                    : `${unresolvedConflicts.length} of ${live.conflicts.length} clash${live.conflicts.length > 1 ? 'es' : ''} still need a chosen wording and a reason.`}
+                                </span>
                               </div>
                             </>
                           );
@@ -1092,9 +1151,9 @@ export default function MergeStudioPage() {
                               </div>
                             )}
                             <div className="mt-4 flex flex-wrap items-center gap-2">
-                              {canEdit && (
+                              {canEdit && !pp && (
                                 <button className="btn btn-primary" onClick={generatePreview} disabled={!canGenerate}>
-                                  {busyAction === 'preview' ? <Icon.Spinner size={14} /> : <Icon.Merge size={14} />} {latestPreview ? 'Generate fresh preview' : 'Generate merge preview'}
+                                  {busyAction === 'preview' ? <Icon.Spinner size={14} /> : <Icon.Merge size={14} />} Generate merge preview
                                 </button>
                               )}
                               {isPartner && pp && (
@@ -1131,10 +1190,10 @@ export default function MergeStudioPage() {
                     <div className="min-w-0">
                       <ResolvePath
                         steps={[
-                          { n: '00', text: 'Conflict resolved by lawyer', state: live.conflicts.length === 0 ? 'done' : stepResolve, sub: live.conflicts.length ? `${live.conflicts.filter((c) => resolutions[c.id]?.choice && (resolutions[c.id]?.reason || '').trim()).length} of ${live.conflicts.length} decided` : undefined },
-                          { n: '01', text: 'Fresh preview generated', state: stepPreview, sub: latestPreview && previewIsCurrent ? `hash ${latestPreview.combinedHash}` : undefined },
-                          { n: '02', text: 'Maya approves exact hash', state: stepApprove, sub: activeApprovalForPreview ? `approved ${new Date(activeApprovalForPreview.approvedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : undefined },
-                          { n: '03', text: 'Atomic merge into main', state: stepMerge },
+                          { n: '02', text: 'Conflict resolved by lawyer', state: live.conflicts.length === 0 ? 'done' : stepResolve, sub: live.conflicts.length ? `${live.conflicts.filter((c) => resolutions[c.id]?.choice && (resolutions[c.id]?.reason || '').trim()).length} of ${live.conflicts.length} decided` : undefined },
+                          { n: '03', text: 'Fresh preview generated', state: stepPreview, sub: latestPreview && previewIsCurrent ? `hash ${latestPreview.combinedHash}` : undefined },
+                          { n: '04', text: 'Maya approves exact hash', state: stepApprove, sub: activeApprovalForPreview ? `approved ${new Date(activeApprovalForPreview.approvedAt).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: false })}` : undefined },
+                          { n: '05', text: 'Atomic merge into main', state: stepMerge },
                         ]}
                         note={
                           mergedApprovalForPreview

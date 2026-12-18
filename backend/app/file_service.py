@@ -1,5 +1,7 @@
 """Upload/import pipeline: validate -> encrypt -> store immutable original -> extract blocks."""
+import io
 import os
+import zipfile
 
 from sqlalchemy.orm import Session
 
@@ -13,9 +15,40 @@ from .security import save_encrypted, sha256_bytes
 EXTENSIONS = {".docx": ("docx", "application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
               ".pdf": ("pdf", "application/pdf")}
 
+# A DOCX is a ZIP. 38KB sample files expand to ~830KB, so cap entries/expanded size well above that.
+_MAX_ZIP_ENTRIES = 500
+_MAX_ZIP_UNCOMPRESSED = 64 * 1024 * 1024
+_MAX_PDF_PAGES = 500
+
 
 class UploadError(ValueError):
     pass
+
+
+def _clean_filename(filename: str) -> str:
+    """Display-only basename; strips paths and control chars so names never carry traversal."""
+    name = (filename or "").replace("\\", "/").rsplit("/", 1)[-1]
+    name = "".join(ch for ch in name if ord(ch) >= 32 and ch != "\x7f").strip()
+    return name[:200] or "upload"
+
+
+def _check_docx_zip(data: bytes) -> None:
+    try:
+        zf = zipfile.ZipFile(io.BytesIO(data))
+    except zipfile.BadZipFile as exc:
+        raise UploadError("File is not a valid DOCX document") from exc
+    infos = zf.infolist()
+    if len(infos) > _MAX_ZIP_ENTRIES:
+        raise UploadError("DOCX archive has too many entries")
+    if sum(i.file_size for i in infos) > _MAX_ZIP_UNCOMPRESSED:
+        raise UploadError("DOCX archive expands beyond the size limit")
+    if not any(i.filename == "word/document.xml" for i in infos):
+        raise UploadError("File is not a valid DOCX document")
+    # Reject path tricks and encrypted members before python-docx opens the archive.
+    for i in infos:
+        if (i.filename.startswith("/") or ".." in i.filename.replace("\\", "/").split("/")
+                or (i.flag_bits & 0x1)):
+            raise UploadError("File is not a valid DOCX document")
 
 
 def validate_and_extract(filename: str, data: bytes) -> dict:
@@ -30,12 +63,19 @@ def validate_and_extract(filename: str, data: bytes) -> dict:
     kind, mime = EXTENSIONS[ext]
     try:
         if kind == "docx":
+            _check_docx_zip(data)
             blocks, pages = blocks_from_docx(data)
             text = doc_text(blocks)
         else:
+            if not data.lstrip()[:5] == b"%PDF-":
+                raise UploadError("File is not a valid PDF document")
             pages = pdf_pages(data)
+            if len(pages) > _MAX_PDF_PAGES:
+                raise UploadError("PDF has too many pages")
             blocks = blocks_from_pdf_pages(pages)
             text = "\n".join(pages)
+    except UploadError:
+        raise
     except Exception as exc:
         raise UploadError(f"File is not a valid {kind.upper()} document") from exc
     return {"kind": kind, "mime": mime, "blocks": blocks, "pages": pages, "text": text}
@@ -44,6 +84,9 @@ def validate_and_extract(filename: str, data: bytes) -> dict:
 def store_file(db: Session, matter_id: str, filename: str, data: bytes, uploaded_by: str, *,
                display_name: str | None = None, folder_id: str | None = None, source_id: str | None = None,
                source_revision: int | None = None, replaces_file_id: str | None = None) -> StoredFile:
+    filename = _clean_filename(filename)
+    if display_name is not None:
+        display_name = _clean_filename(display_name)
     info = validate_and_extract(filename, data)
     enc_path, _enc_sha = save_encrypted(data)
     if source_revision is None:

@@ -46,6 +46,7 @@ class User(Base):
     role: Mapped[str] = mapped_column(String)  # descriptive firm role: partner/editor/invited_reviewer
     password_hash: Mapped[str] = mapped_column(String, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
+    token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 

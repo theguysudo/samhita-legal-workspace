@@ -94,6 +94,10 @@ async def create_review_request(body: dict, user=Depends(get_current_user), db: 
         raise bad_request("EMPTY_BRANCH", "Both branches need a saved revision")
     src = body.get("source_revision_id") or fb.head_revision_id
     tgt = body.get("target_revision_id") or ib.head_revision_id
+    src_rev, tgt_rev = db.get(Revision, src), db.get(Revision, tgt)
+    if (src_rev is None or tgt_rev is None or src_rev.document_id != doc.id or tgt_rev.document_id != doc.id
+            or src_rev.branch_id != fb.id or tgt_rev.branch_id != ib.id):
+        raise not_found()
     rr = ReviewRequest(id=new_id("rr"), document_id=doc.id, from_branch_id=fb.id, into_branch_id=ib.id,
                        source_revision_id=src, target_revision_id=tgt,
                        title=(body.get("title") or f"Merge {fb.name} into {ib.name}")[:160],
@@ -140,8 +144,10 @@ async def comment_on_review_request(rr_id: str, body: dict, user=Depends(get_cur
     if not text:
         raise bad_request("EMPTY_COMMENT", "Comment text is required")
     fb = db.get(Branch, rr.from_branch_id)
+    if fb is None or fb.document_id != doc.id:
+        raise not_found()
     c = Comment(id=new_id("cmt"), document_id=doc.id, branch_id=fb.id, origin_revision_id=fb.head_revision_id,
-                body=text, author_id=user.id, location_status="anchored")
+                body=text[:10000], author_id=user.id, location_status="anchored")
     db.add(c)
     log(db, matter.id, user.id, "review.commented", "review_request", rr.id, {"comment_id": c.id})
     db.commit()
@@ -179,19 +185,25 @@ def _rebuild_merge(db: Session, rr: ReviewRequest):
     return True, None, base, ours, theirs, res
 
 
-def _validate_resolutions(res, resolutions: list) -> tuple[bool, str | None, list]:
+def _validate_resolutions(res, resolutions) -> tuple[bool, str | None, list]:
     by_id = {c["id"]: c for c in res["conflicts"]}
     out = []
+    if resolutions is not None and not isinstance(resolutions, list):
+        return False, "resolutions must be a list", out
     for r in resolutions or []:
+        if not isinstance(r, dict):
+            return False, "Each resolution must be an object", out
         cid = r.get("conflict_id")
         if cid not in by_id:
             continue
         if r.get("choice") not in ("ours", "theirs", "custom", "base"):
             return False, f"Resolution for {cid} needs choice ours, theirs, custom or base", out
-        if r.get("choice") in ("ours", "theirs") and not r.get("reason", "").strip():
+        if r.get("choice") in ("ours", "theirs") and not str(r.get("reason") or "").strip():
             return False, f"Resolution for {cid} needs a short reason", out
+        if r.get("choice") == "custom" and not isinstance(r.get("text"), str):
+            return False, f"Resolution for {cid} needs custom text", out
         out.append({"conflict_id": cid, "choice": r["choice"], "text": r.get("text"),
-                    "reason": (r.get("reason") or "").strip()[:500]})
+                    "reason": str(r.get("reason") or "").strip()[:500]})
     return True, None, out
 
 
@@ -253,8 +265,15 @@ async def resolve_preview_conflicts(preview_id: str, body: dict, user=Depends(ge
         a.stale_reason = "Combined wording changed after approval"
     if rr.status == "Approved":
         rr.status = "In Review"
+        rr.decided_by = None
+        rr.decided_at = None
+    # Re-resolving after approval must not leave an older still-'approved' approval on another preview.
+    for old in db.scalars(select(Approval).where(Approval.review_request_id == rr.id, Approval.status == "approved")).all():
+        if old.preview_id != p.id:
+            old.status = "stale"
+            old.stale_reason = "Combined wording changed after approval"
     log(db, matter.id, user.id, "merge.conflicts_resolved", "merge_preview", p.id,
-        {"resolved": [{"choice": x["choice"], "reason": x["reason"]} for x in ap["resolved"]],
+        {"resolved": [{"choice": x["choice"]} for x in ap["resolved"]],
          "unresolved": len(ap["conflicts"]), "combined_hash": p.combined_hash})
     db.commit()
     return preview_out(p, db) | {"ready_for_approval": len(p.conflicts) == 0}
@@ -276,10 +295,6 @@ async def approve_preview(preview_id: str, body: dict | None = None, user=Depend
     if p is None:
         raise not_found()
     matter, m, doc, rr = _rr_access(db, user, p.review_request_id, "approve")  # partner only, current access
-    # Idempotent replay: same partner approving the same still-valid preview returns the same approval.
-    existing = db.scalar(select(Approval).where(Approval.preview_id == p.id).order_by(Approval.created_at.desc()))
-    if existing is not None and existing.status == "approved" and existing.combined_hash == p.combined_hash:
-        return approval_out(existing) | {"idempotent_replay": True}
     if rr.status == "Merged":
         raise conflict("ALREADY_MERGED", "Review already merged")
     if p.status in ("merged", "superseded"):
@@ -305,9 +320,19 @@ async def approve_preview(preview_id: str, body: dict | None = None, user=Depend
         raise conflict("STALE_APPROVAL", "The combined wording changed since this preview. Create a fresh preview.")
     if base.id != p.base_revision_id:
         raise conflict("STALE_APPROVAL", "The shared starting version changed since this preview. Create a fresh preview.")
+    # Replaying the exact same approval (double click/retry) is idempotent, checked only AFTER validity above.
+    existing = db.scalar(select(Approval).where(Approval.preview_id == p.id).order_by(Approval.created_at.desc()))
+    if (existing is not None and existing.status == "approved" and existing.combined_hash == p.combined_hash
+            and existing.ours_revision_id == ours.id and existing.theirs_revision_id == theirs.id
+            and existing.base_revision_id == base.id):
+        return approval_out(existing) | {"idempotent_replay": True}
+    # Approving replaces any earlier approval for this review request, including one on an older preview.
     for old in db.scalars(select(Approval).where(Approval.review_request_id == rr.id, Approval.status == "approved")).all():
         old.status = "stale"
         old.stale_reason = "Superseded by a newer approval"
+    for old in db.scalars(select(MergePreview).where(MergePreview.review_request_id == rr.id, MergePreview.status == "approved",
+                                                      MergePreview.id != p.id)).all():
+        old.status = "superseded"
     a = Approval(id=new_id("apr"), preview_id=p.id, review_request_id=rr.id, base_revision_id=base.id,
                  ours_revision_id=ours.id, theirs_revision_id=theirs.id, combined_hash=p.combined_hash,
                  approved_by=user.id, status="approved")
@@ -316,7 +341,8 @@ async def approve_preview(preview_id: str, body: dict | None = None, user=Depend
     rr.status = "Approved"
     rr.decided_by = user.id
     rr.decided_at = utcnow()
-    rr.decision_note = (body or {}).get("note") or ""
+    note = (body or {}).get("note")
+    rr.decision_note = note[:2000] if isinstance(note, str) else ""
     log(db, matter.id, user.id, "merge.approved", "approval", a.id,
         {"preview_id": p.id, "review_request_id": rr.id, "base_revision_id": base.id,
          "ours_revision_id": ours.id, "theirs_revision_id": theirs.id, "combined_hash": p.combined_hash})
@@ -329,6 +355,10 @@ async def merge_preview(preview_id: str, body: dict | None = None, user=Depends(
     """Merge the approved preview into the target branch, all-or-nothing in one SQLite transaction."""
     body = body or {}
     client_request_id = body.get("client_request_id")
+    if client_request_id is not None:
+        if not isinstance(client_request_id, str) or not client_request_id.strip() or len(client_request_id) > 128:
+            raise bad_request("INVALID_REQUEST_ID", "client_request_id must be a non-empty string (max 128 chars)")
+        client_request_id = client_request_id.strip()
     p = db.get(MergePreview, preview_id)
     if p is None:
         raise not_found()
@@ -337,7 +367,8 @@ async def merge_preview(preview_id: str, body: dict | None = None, user=Depends(
     if client_request_id:
         prior = db.scalar(select(MergeRecord).where(MergeRecord.client_request_id == client_request_id))
         if prior is not None:
-            if prior.document_id != doc.id:
+            # Same id is only a replay for the same preview; any other use is an id collision, not a silent leak.
+            if prior.document_id != doc.id or prior.preview_id != p.id:
                 raise conflict("REQUEST_ID_REUSED", "client_request_id was already used for another merge")
             return _merged_response(db, prior) | {"idempotent_replay": True}
     if p.status == "merged" or rr.status == "Merged":
@@ -383,6 +414,8 @@ async def merge_preview(preview_id: str, body: dict | None = None, user=Depends(
         ap.stale_reason = stale_reason
         p.status = "superseded"
         rr.status = "In Review"
+        rr.decided_by = None
+        rr.decided_at = None
         log(db, matter.id, user.id, "merge.rejected_stale", "approval", ap.id, {"preview_id": p.id, "reason": stale_reason})
         db.commit()
         raise conflict("STALE_APPROVAL", f"{stale_reason}. Approval {ap.id} is kept in history as stale. Create a fresh preview and get approval again.",
@@ -395,6 +428,9 @@ async def merge_preview(preview_id: str, body: dict | None = None, user=Depends(
     # client_request_id stop a retry from merging twice. One uvicorn worker = no interleaving here.
     try:
         head = db.get(Revision, ib.head_revision_id)
+        # Re-check the target head inside the same write transaction before mutating anything.
+        if head is None or ib.head_revision_id != p.ours_revision_id:
+            raise conflict("STALE_APPROVAL", "The target branch changed while merging. Nothing was changed; create a fresh preview.")
         rev = save_revision(db, ib, user.id, merged_blocks, kind="merge",
                             note=f"Merged branch '{fb.name}' into '{ib.name}' (approved by {ap.approved_by})",
                             parent_id=head.id, parent2_id=p.theirs_revision_id, base_revision_id=p.base_revision_id,
@@ -425,7 +461,7 @@ async def merge_preview(preview_id: str, body: dict | None = None, user=Depends(
         db.rollback()
         if client_request_id:
             rec = db.scalar(select(MergeRecord).where(MergeRecord.client_request_id == client_request_id))
-            if rec is not None:
+            if rec is not None and rec.document_id == doc.id and rec.preview_id == p.id:
                 return _merged_response(db, rec) | {"idempotent_replay": True}
         rec = db.scalar(select(MergeRecord).where(MergeRecord.preview_id == p.id))
         if rec is not None:

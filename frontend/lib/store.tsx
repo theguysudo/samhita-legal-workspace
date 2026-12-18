@@ -325,6 +325,7 @@ type Ctx = {
   // files
   importReplacement: (matterId: string, name: string, kind: 'docx' | 'pdf', blocks: Block[], sourceId?: string) => SeedFile;
   archiveFile: (fileId: string) => void;
+  ensureDocBranch: (docId: string) => void;
   // after access removal hook
   afterRevoke?: (userId: string, matterId: string) => void;
   setAfterRevoke: (fn: ((userId: string, matterId: string) => void) | undefined) => void;
@@ -373,6 +374,24 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
       setDemoMode(!ok || isDemoForced());
       setReady(true);
     });
+  }, []);
+
+  // Cross-tab sync for demo mode: Maya's removal in one tab reaches Nisha's open tab (and reconnecting offline edit).
+  useEffect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (e.key !== STORAGE_KEY || !e.newValue) return;
+      try {
+        const parsed = JSON.parse(e.newValue) as State;
+        if (parsed.files && parsed.branches && parsed.team) {
+          stateRef.current = parsed;
+          setState(parsed);
+        }
+      } catch {
+        /* ignore malformed */
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
   }, []);
 
   // Persist state
@@ -1162,6 +1181,17 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     [logActivity, updateState],
   );
 
+  // Any imported DOCX without a branch yet gets a default main branch + r1 from its source blocks.
+  const ensureDocBranch = useCallback((docId: string) => {
+    const s0 = stateRef.current;
+    if (s0.branches.some((b) => b.doc_id === docId)) return;
+    const doc = s0.files.find((f) => f.id === docId);
+    if (!doc || doc.kind !== 'docx' || !doc.blocks?.length) return;
+    const br: Branch = { id: `br-${doc.id}-main`, doc_id: doc.id, name: 'main', head_rev: 1, parent_rev: null, author_id: 'A-PARTNER', state: 'Draft', updated: doc.issued, note: `Imported ${doc.name} as the starting draft.`, head_id: `rev-${doc.id}-1` };
+    const rev: BranchRevision = { id: br.head_id!, branchId: br.id, docId: doc.id, rev: 1, authorId: 'A-PARTNER', note: br.note, parents: [], blocks: clone(doc.blocks), created: Date.parse('2027-06-19T10:00:00+05:30') || Date.now(), kind: 'import' };
+    updateState((prev) => (prev.branches.some((b) => b.doc_id === docId) ? prev : { ...prev, branches: [...prev.branches, br], revisions: [...prev.revisions, rev] }));
+  }, [updateState]);
+
   const value: Ctx = {
     ready,
     backendOnline,
@@ -1204,6 +1234,7 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     contextOf,
     importReplacement,
     archiveFile,
+    ensureDocBranch,
     setAfterRevoke: (fn) => {
       afterRevokeRef.current = fn;
     },
