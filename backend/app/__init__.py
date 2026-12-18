@@ -1,0 +1,1 @@
+"""Samhita backend application package."""

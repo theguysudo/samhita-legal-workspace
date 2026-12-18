@@ -1,0 +1,448 @@
+/* Mobile companion — Samhita paper / ink / cobalt, touch-first.
+   Motion cues adapted from Leon Vasari (clip-path mask slides), Ember & Bun
+   (scrub + mono labels) and Maison Levain (floating bottom controls & pills). */
+
+.mobile-root {
+  --m-safe-b: env(safe-area-inset-bottom, 0px);
+  width: 100%;
+  max-width: 640px;
+  margin: 0 auto;
+  min-height: 100dvh;
+  background: var(--paper);
+  overflow-x: clip;
+  position: relative;
+}
+
+@media (min-width: 680px) {
+  .mobile-root {
+    border-left: 1px solid var(--line);
+    border-right: 1px solid var(--line);
+    box-shadow: 0 0 80px -40px rgba(20, 24, 33, 0.35);
+  }
+}
+
+/* Touch targets: 44px minimum for every control inside the mobile tree. */
+.mobile-root button,
+.mobile-root select,
+.mobile-root input:not([type='checkbox']):not([type='range']),
+.mobile-root textarea {
+  min-height: 44px;
+  font-size: 16px;
+}
+.mobile-root textarea.input,
+.mobile-root textarea {
+  height: auto;
+}
+.mobile-root .btn,
+.mobile-root .btn-sm {
+  height: auto;
+  min-height: 44px;
+  padding: 0 14px;
+  font-size: 13px;
+  border-radius: 8px;
+}
+.mobile-root .btn-sm {
+  padding: 0 12px;
+  font-size: 12.5px;
+}
+.mobile-root .input {
+  height: 44px;
+  font-size: 16px;
+  border-radius: 8px;
+}
+.mobile-root textarea.input {
+  height: auto;
+  min-height: 88px;
+  padding: 10px 12px;
+  line-height: 1.5;
+}
+.mobile-root .chip {
+  height: auto;
+  min-height: 26px;
+  padding: 3px 9px;
+  font-size: 11px;
+}
+.mobile-root .doc-block {
+  padding: 6px 8px 6px 12px;
+}
+.mobile-root .doc-block:hover {
+  background: transparent;
+}
+
+/* ---------- Leon Vasari mask slides ---------- */
+@keyframes m-mask-in {
+  from {
+    clip-path: inset(7% 7% 7% 7% round 24px);
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    clip-path: inset(0% 0% 0% 0% round 0px);
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+.m-mask-in {
+  animation: m-mask-in 560ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+@keyframes m-sheet-in {
+  from {
+    clip-path: inset(10% 6% 0% 6% round 26px);
+    transform: translateY(34px);
+    opacity: 0.4;
+  }
+  to {
+    clip-path: inset(0% 0% 0% 0% round 22px 22px 0 0);
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+@keyframes m-backdrop-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+.m-sheet-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(20, 20, 20, 0.5);
+  backdrop-filter: blur(3px);
+  animation: m-backdrop-in 200ms ease both;
+}
+.m-sheet {
+  width: 100%;
+  max-width: 640px;
+  max-height: 88dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--paper);
+  border-radius: 22px 22px 0 0;
+  box-shadow: 0 -24px 60px -24px rgba(20, 20, 20, 0.55);
+  animation: m-sheet-in 480ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  padding-bottom: var(--m-safe-b);
+  overflow: hidden;
+}
+.m-sheet-body {
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  padding: 4px 16px 20px;
+}
+.m-sheet-grab {
+  width: 40px;
+  height: 4px;
+  border-radius: 999px;
+  background: rgba(20, 20, 20, 0.18);
+  margin: 8px auto 6px;
+  flex-shrink: 0;
+}
+
+/* Stagger children (mask slide + lift) */
+@keyframes m-rise {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.m-stagger > * {
+  animation: m-rise 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.m-stagger > *:nth-child(1) { animation-delay: 30ms; }
+.m-stagger > *:nth-child(2) { animation-delay: 80ms; }
+.m-stagger > *:nth-child(3) { animation-delay: 130ms; }
+.m-stagger > *:nth-child(4) { animation-delay: 180ms; }
+.m-stagger > *:nth-child(5) { animation-delay: 230ms; }
+.m-stagger > *:nth-child(6) { animation-delay: 280ms; }
+
+/* ---------- Ember & Bun scrub + mono labels ---------- */
+.m-label {
+  font-family: var(--font-mono), 'DM Mono', ui-monospace, monospace;
+  font-size: 9.5px;
+  letter-spacing: 0.1em;
+  text-transform: uppercase;
+  font-weight: 500;
+  color: var(--ink-faint);
+}
+.m-label-cobalt { color: var(--cobalt); }
+.m-label-seal { color: var(--seal); }
+.m-label-moss { color: #1f5a40; }
+
+.m-scrub-wrap {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+}
+.m-scrub {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: 1;
+  min-width: 0;
+  height: 44px;
+  background: transparent;
+  cursor: pointer;
+  touch-action: pan-y;
+}
+.m-scrub::-webkit-slider-runnable-track {
+  height: 24px;
+  border-radius: 999px;
+  background: linear-gradient(
+    90deg,
+    var(--cobalt) 0%,
+    var(--cobalt) var(--pct, 0%),
+    rgba(20, 24, 33, 0.14) var(--pct, 0%),
+    rgba(20, 24, 33, 0.14) 100%
+  );
+  background-size: 100% 5px;
+  background-position: center;
+  background-repeat: no-repeat;
+}
+.m-scrub::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 30px;
+  height: 30px;
+  margin-top: -3px;
+  border-radius: 50%;
+  background: var(--cobalt);
+  border: 4px solid var(--paper-soft);
+  box-shadow: 0 3px 10px rgba(21, 44, 146, 0.45);
+}
+.m-scrub::-moz-range-track {
+  height: 5px;
+  border-radius: 999px;
+  background: rgba(20, 24, 33, 0.14);
+}
+.m-scrub::-moz-range-progress {
+  height: 5px;
+  border-radius: 999px;
+  background: var(--cobalt);
+}
+.m-scrub::-moz-range-thumb {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  background: var(--cobalt);
+  border: 4px solid var(--paper-soft);
+  box-shadow: 0 3px 10px rgba(21, 44, 146, 0.45);
+}
+.m-scrub-pct {
+  width: 42px;
+  text-align: right;
+  flex-shrink: 0;
+}
+
+/* Scrub reveal surface: overlay fades as the thumb moves */
+.m-reveal {
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: #fffdf8;
+  overflow: hidden;
+}
+.m-reveal-overlay {
+  pointer-events: none;
+  position: absolute;
+  inset: 0;
+  background: var(--paper);
+  transition: opacity 120ms linear;
+}
+
+/* ---------- Maison Levain bottom controls & pills ---------- */
+.m-bottom-nav {
+  position: fixed;
+  left: 50%;
+  bottom: 0;
+  transform: translateX(-50%);
+  width: 100%;
+  max-width: 640px;
+  z-index: 50;
+  padding: 0 12px calc(10px + var(--m-safe-b));
+  pointer-events: none;
+}
+.m-bottom-nav-inner {
+  pointer-events: auto;
+  display: flex;
+  gap: 2px;
+  padding: 6px;
+  border-radius: 26px;
+  border: 1px solid rgba(20, 24, 33, 0.12);
+  background: rgba(245, 242, 235, 0.94);
+  backdrop-filter: blur(12px);
+  box-shadow: 0 18px 40px -18px rgba(20, 20, 20, 0.45);
+}
+.m-tab {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 52px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  border-radius: 20px;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  transition: background 180ms ease, color 180ms ease, transform 180ms ease;
+}
+.m-tab:active {
+  transform: scale(0.96);
+}
+.m-tab[aria-selected='true'] {
+  background: var(--ink);
+  color: var(--paper-soft);
+}
+.m-tab[aria-selected='true'] .m-tab-badge {
+  background: var(--cobalt-bright);
+  color: #fff;
+}
+.m-tab-badge {
+  position: absolute;
+  top: 6px;
+  right: 12px;
+  min-width: 16px;
+  height: 16px;
+  padding: 0 4px;
+  border-radius: 999px;
+  background: var(--ochre);
+  color: #fff;
+  font-size: 9.5px;
+  line-height: 16px;
+  text-align: center;
+  font-weight: 700;
+}
+
+.m-topbar {
+  position: sticky;
+  top: 0;
+  z-index: 40;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 56px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: rgba(236, 232, 224, 0.92);
+  backdrop-filter: blur(12px);
+}
+
+.m-sync-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--paper-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+
+.m-pill-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 4px;
+  border-radius: 999px;
+  border: 1px solid rgba(20, 24, 33, 0.12);
+  background: rgba(245, 242, 235, 0.92);
+}
+.m-pill-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
+  min-height: 40px;
+  padding: 0 12px;
+  border-radius: 999px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-soft);
+  white-space: nowrap;
+}
+.m-pill-btn[aria-pressed='true'],
+.m-pill-btn[aria-current='true'] {
+  background: var(--ink);
+  color: var(--paper-soft);
+}
+
+/* Editor bits */
+.m-block-text {
+  font-size: 15.5px;
+  line-height: 1.7;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+.m-block-text h2,
+.m-block-text h3 {
+  color: var(--ink);
+}
+.m-inline-edit {
+  width: 100%;
+  min-height: 72px;
+  resize: none;
+  border-radius: 8px;
+  border: 1.5px solid var(--cobalt);
+  background: #fffdf8;
+  padding: 8px 10px;
+  font-size: 16px;
+  line-height: 1.6;
+  color: var(--ink);
+  box-shadow: 0 0 0 3px rgba(31, 63, 196, 0.12);
+  overflow: hidden;
+}
+
+/* Status / progress */
+.m-progress {
+  height: 6px;
+  border-radius: 999px;
+  background: rgba(20, 24, 33, 0.08);
+  overflow: hidden;
+}
+.m-progress > span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cobalt);
+}
+
+/* Stacked copies (touch version of Merge Studio layers) */
+.m-stack {
+  position: relative;
+  border-radius: 16px;
+  border: 1px solid var(--line);
+  background: #f1ede4;
+  overflow: hidden;
+}
+.m-stack-card {
+  position: relative;
+  border-radius: 12px;
+  border: 1px solid #b9b0a0;
+  background: var(--paper-soft);
+  box-shadow: 0 14px 22px -18px rgba(20, 20, 20, 0.55);
+  transition: transform 260ms cubic-bezier(0.2, 0.8, 0.2, 1), box-shadow 260ms ease;
+}
+.m-stack-card[data-active='true'] {
+  transform: translateY(-3px) scale(1.01);
+  box-shadow: 0 20px 28px -18px rgba(20, 20, 20, 0.6);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .m-mask-in,
+  .m-sheet,
+  .m-sheet-backdrop,
+  .m-stagger > * {
+    animation: none !important;
+  }
+  .m-stack-card,
+  .m-tab {
+    transition: none !important;
+  }
+}
