@@ -61,6 +61,7 @@ const NAV = [
   { href: '/app', label: 'Matters', icon: Icon.Home },
   { href: '/archive', label: 'Archive', icon: Icon.Archive },
   { href: '/atlas', label: 'Atlas', icon: Icon.Map },
+  { href: '/studio', label: 'Studio', icon: Icon.Play },
 ];
 
 export function AppShell({ children, wide = false }: { children: React.ReactNode; wide?: boolean }) {
