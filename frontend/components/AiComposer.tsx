@@ -99,6 +99,11 @@ export function AiComposer({ matterId, docId, branchId, selection, onClearSelect
     }
   };
 
+  const rerun = (r: AiRequest, scenarioOverride?: AiScenario) => {
+    const id = startAi({ scenario: scenarioOverride || r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction });
+    if (id) setOpenId(id);
+  };
+
   const doAccept = (r: AiRequest) => {
     const res = acceptAi(r.id);
     if (res.ok) {
@@ -282,7 +287,7 @@ export function AiComposer({ matterId, docId, branchId, selection, onClearSelect
 
               {isOpen && (
                 <div className="space-y-3 border-t hairline px-4 py-3.5">
-                  <div className={`rounded-lg px-3 py-2 text-[12px] leading-snug ${r.status === 'stale' || r.status === 'failed' || r.status === 'blocked' ? 'bg-seal/[0.06] text-seal' : r.status === 'completed' ? 'bg-moss/[0.07] text-moss' : r.status === 'waiting_review' ? 'bg-ochre/[0.08] text-[#8a5a12]' : 'bg-ink/[0.04] text-ink-soft'}`} role="status">
+                  <div className={`rounded-lg px-3 py-2 text-[12px] leading-snug ${r.status === 'stale' || r.status === 'failed' || r.status === 'blocked' ? 'bg-seal/[0.06] text-seal' : r.status === 'completed' ? 'bg-moss/[0.07] text-moss' : r.status === 'waiting_review' ? 'bg-ochre/[0.08] text-[#d7d7d7]' : 'bg-ink/[0.04] text-ink-soft'}`} role="status">
                     {r.statusNote}
                   </div>
 
@@ -316,7 +321,7 @@ export function AiComposer({ matterId, docId, branchId, selection, onClearSelect
                       <div className="flex flex-wrap gap-1.5">
                         <button className="btn btn-primary btn-sm" onClick={() => doAccept(r)}><Icon.Check size={12} /> Accept as new revision</button>
                         <button className="btn btn-sm" onClick={() => { rejectAi(r.id); toast({ tone: 'info', title: 'Proposal rejected', body: 'Draft unchanged.' }); }}><Icon.X size={12} /> Reject</button>
-                        <button className="btn btn-sm" onClick={() => startAi({ scenario: r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })}><Icon.Refresh size={12} /> Run fresh</button>
+                        <button className="btn btn-sm" onClick={() => rerun(r)}><Icon.Refresh size={12} /> Run fresh</button>
                       </div>
                       <div className="text-[10.5px] text-ink-faint">On accept: permission, role, context version (v{ctxVer} vs v{r.contextVersion}), branch head (r{headRev} vs r{r.inputRev}), selection text and duplicate-apply are re-checked.</div>
                     </>
@@ -339,14 +344,14 @@ export function AiComposer({ matterId, docId, branchId, selection, onClearSelect
 
                   {r.status === 'cancelled' && (
                     <div className="flex flex-wrap gap-1.5">
-                      <button className="btn btn-sm" onClick={() => startAi({ scenario: r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })}><Icon.Refresh size={12} /> Start a new request</button>
+                      <button className="btn btn-sm" onClick={() => rerun(r)}><Icon.Refresh size={12} /> Start a new request</button>
                       <button className="btn btn-sm" onClick={() => clearAi(r.id)}>Dismiss</button>
                     </div>
                   )}
 
                   {r.status === 'stale' && (
                     <div className="flex flex-wrap gap-1.5">
-                      <button className="btn btn-sm" onClick={() => startAi({ scenario: 'NORMAL', docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })} disabled={!blockNow}><Icon.Refresh size={12} /> Re-run against current draft</button>
+                      <button className="btn btn-sm" onClick={() => rerun(r, 'NORMAL')} disabled={!blockNow}><Icon.Refresh size={12} /> Re-run against current draft</button>
                       <button className="btn btn-sm" onClick={() => clearAi(r.id)}>Dismiss</button>
                     </div>
                   )}
@@ -365,7 +370,7 @@ export function AiComposer({ matterId, docId, branchId, selection, onClearSelect
                       {r.log.map((l, k) => (
                         <li key={k} className="leading-snug">
                           <span className="mono text-[10px] text-ink-faint">{timeStr(l.at)}</span>{' '}
-                          <span className={l.tone === 'bad' ? 'text-seal' : l.tone === 'warn' ? 'text-[#8a5a12]' : l.tone === 'ok' ? 'text-moss' : 'text-ink-soft'}>{l.text}</span>
+                          <span className={l.tone === 'bad' ? 'text-seal' : l.tone === 'warn' ? 'text-[#d7d7d7]' : l.tone === 'ok' ? 'text-moss' : 'text-ink-soft'}>{l.text}</span>
                         </li>
                       ))}
                     </ol>

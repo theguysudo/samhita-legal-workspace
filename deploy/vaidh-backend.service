@@ -1,0 +1,22 @@
+[Unit]
+Description=Samhita Vaidh backend (FastAPI)
+After=network.target
+
+[Service]
+Type=simple
+User=samhita
+Group=samhita
+WorkingDirectory=/opt/samhita/backend
+EnvironmentFile=/etc/samhita/backend.env
+ExecStart=/opt/samhita/backend/.venv/bin/uvicorn app.main:app --host 127.0.0.1 --port 8000 --proxy-headers --forwarded-allow-ips=127.0.0.1
+Restart=always
+RestartSec=3
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/samhita/backend/data /opt/samhita/backend/storage
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

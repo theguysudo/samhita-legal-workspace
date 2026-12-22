@@ -47,6 +47,11 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String, default="")
     active: Mapped[bool] = mapped_column(Boolean, default=True)
     token_version: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
+    # Admin panel fields. Platform admins can manage users, API services and workspace features.
+    is_admin: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
+    access_level: Mapped[str] = mapped_column(String, default="standard", nullable=False)
+    username: Mapped[str | None] = mapped_column(String, nullable=True, index=True)
+    designation: Mapped[str] = mapped_column(String, default="", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
 
 
@@ -363,3 +368,44 @@ class AppliedOp(Base, TimestampMixin):
     kind: Mapped[str] = mapped_column(String)
     request_hash: Mapped[str] = mapped_column(String)
     response: Mapped[dict] = mapped_column(JSON)
+
+
+class ServiceCredential(Base):
+    """Encrypted third-party API credentials managed from the Admin panel.
+
+    Only ciphertext is stored. The API key is decrypted server-side when a provider is called
+    and is never returned to clients (the admin API exposes only has_key / source metadata).
+    """
+    __tablename__ = "service_credentials"
+    service: Mapped[str] = mapped_column(String, primary_key=True)  # nvidia | groq | exa | email
+    api_key_enc: Mapped[str] = mapped_column(Text, default="")
+    provider: Mapped[str] = mapped_column(String, default="")  # e.g. brevo | resend for email
+    model: Mapped[str] = mapped_column(String, default="")
+    from_email: Mapped[str] = mapped_column(String, default="")
+    from_name: Mapped[str] = mapped_column(String, default="")
+    public_base_url: Mapped[str] = mapped_column(String, default="")
+    enabled: Mapped[bool] = mapped_column(Boolean, default=True)
+    updated_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class AppSetting(Base):
+    """Small JSON workspace settings (feature flags, custom features, branding)."""
+    __tablename__ = "app_settings"
+    key: Mapped[str] = mapped_column(String, primary_key=True)
+    value: Mapped[dict] = mapped_column(JSON, default=dict)
+    updated_by: Mapped[str | None] = mapped_column(String, nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+
+
+class EmailLog(Base):
+    """Outbound invitation-email audit trail (recipient + status only; never tokens or keys)."""
+    __tablename__ = "email_log"
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    to_email: Mapped[str] = mapped_column(String, index=True)
+    subject: Mapped[str] = mapped_column(String, default="")
+    kind: Mapped[str] = mapped_column(String, default="invitation")
+    provider: Mapped[str] = mapped_column(String, default="")
+    status: Mapped[str] = mapped_column(String, default="sent")  # sent | skipped | failed
+    detail: Mapped[str] = mapped_column(String, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)

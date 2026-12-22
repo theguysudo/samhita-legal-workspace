@@ -102,3 +102,20 @@ def load_encrypted(rel_path: str) -> bytes:
         return _fernet().decrypt(path.read_bytes())
     except InvalidToken as exc:
         raise ValueError("encrypted file cannot be decrypted with the configured key") from exc
+
+
+# ---- small encrypted strings (API keys managed from the Admin panel) --------
+
+def encrypt_text(value: str) -> str:
+    if not value:
+        return ""
+    return _fernet().encrypt(value.encode("utf-8")).decode("ascii")
+
+
+def decrypt_text(token: str) -> str:
+    if not token:
+        return ""
+    try:
+        return _fernet().decrypt(token.encode("ascii")).decode("utf-8")
+    except InvalidToken:
+        return ""

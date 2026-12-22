@@ -36,7 +36,6 @@ function FilesInner() {
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [newFolderFor, setNewFolderFor] = useState(false);
   const [newFolderName, setNewFolderName] = useState('');
-  const [hiddenDenied, setHiddenDenied] = useState(0);
   const fileInput = useRef<HTMLInputElement>(null);
 
   const role = roleIn(matterId);
@@ -59,13 +58,9 @@ function FilesInner() {
       if (inMeta) return true;
       const blockMatch = f.blocks.some((b) => blockText(b).toLowerCase().includes(q));
       if (blockMatch) return true;
-      // planted trap strings from other matters are counted as denied hits, never shown
-      if (/malabar|aravali|vindhya|konkan|3902|7421/.test(q) && matterId !== 'B-MATTER-001') {
-        setHiddenDenied((n) => n);
-      }
       return false;
     });
-  }, [files, q, matterId]);
+  }, [files, q]);
 
   const isCrossMatterTrap = q.length > 2 && /malabar|aravali|vindhya|konkan|3902|7421/.test(q) && !visible.length;
 
@@ -193,7 +188,7 @@ function FilesInner() {
       </div>
 
       {!canEdit && role === 'invited_reviewer' && (
-        <div className="flex items-center gap-2 rounded-lg border border-ochre/30 bg-ochre/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#8a5a12]">
+        <div className="flex items-center gap-2 rounded-lg border border-ochre/30 bg-ochre/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#d7d7d7]">
           <Icon.Eye size={14} /> You are an invited reviewer: you can preview and comment, but upload, rename, move and delete are disabled.
         </div>
       )}
@@ -334,7 +329,7 @@ function FilesInner() {
               <span>Preview · {openFile.name}</span>
               <span className="flex items-center gap-2">
                 <span className="mono">{openFile.source_id} · r{openFile.rev}</span>
-                <button className="btn btn-sm !border-white/20 !bg-white/10 !text-paper-soft" onClick={() => { logActivity(matterId, 'Download requested', `${openFile.filename} (authorised download, logged).`, 'file'); toast({ tone: 'ok', title: 'Download authorised', body: `${openFile.filename} — encrypted original; this download was written to the activity log without file text.` }); }}>
+                <button className="btn btn-sm !border-white/20 !bg-white/10 !text-[#f1f1f1]" onClick={() => { logActivity(matterId, 'Download requested', `${openFile.filename} (authorised download, logged).`, 'file'); toast({ tone: 'ok', title: 'Download authorised', body: `${openFile.filename} — encrypted original; this download was written to the activity log without file text.` }); }}>
                   <Icon.Download size={12} /> Download original
                 </button>
               </span>

@@ -49,8 +49,16 @@ def migrate_db(bind=None) -> None:
     eng = bind or engine
     with eng.begin() as conn:
         cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(users)")}
-        if "token_version" not in cols:
-            conn.exec_driver_sql("ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0")
+        additions = {
+            "token_version": "ALTER TABLE users ADD COLUMN token_version INTEGER NOT NULL DEFAULT 0",
+            "is_admin": "ALTER TABLE users ADD COLUMN is_admin INTEGER NOT NULL DEFAULT 0",
+            "access_level": "ALTER TABLE users ADD COLUMN access_level VARCHAR(20) NOT NULL DEFAULT 'standard'",
+            "username": "ALTER TABLE users ADD COLUMN username VARCHAR(80)",
+            "designation": "ALTER TABLE users ADD COLUMN designation VARCHAR(160) NOT NULL DEFAULT ''",
+        }
+        for name, ddl in additions.items():
+            if name not in cols:
+                conn.exec_driver_sql(ddl)
 
 
 def init_db() -> None:

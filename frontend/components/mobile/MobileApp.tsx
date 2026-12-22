@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useSamhita } from '@/lib/store';
-import { DEMO_PASSWORD, MATTERS, USERS } from '@/lib/demo';
+import { MATTERS, USERS } from '@/lib/demo';
 import { Icon } from '@/components/icons';
 import { Avatar, Chip } from '@/components/Shell';
 import { Selection } from '@/components/AiComposer';
@@ -15,10 +15,13 @@ import { MobileReview } from './MobileReview';
 import { MobileAi } from './MobileAi';
 import { MobileMatters } from './MobileMatters';
 import { MobileSyncPill } from './MobileSync';
+import { GradientCanvas } from '@/components/GradientCanvas';
+import { useLiquidGlassPointer } from '@/lib/useLiquidGlassPointer';
 
 export type MobileTab = 'matters' | 'doc' | 'review' | 'merge' | 'ai';
 
 export function MobileApp() {
+  const rootRef = useLiquidGlassPointer<HTMLDivElement>();
   const { ready, user, myMatters, state, login, logout } = useSamhita();
   const [tab, setTab] = useState<MobileTab>('matters');
   const [matterId, setMatterId] = useState<string | null>(null);
@@ -72,11 +75,13 @@ export function MobileApp() {
   };
 
   return (
-    <div className="mobile-root">
+    <div ref={rootRef} className="mobile-root lg-shell">
+      <GradientCanvas mono />
+      <div className="lg-tint" aria-hidden="true" />
       <header className="m-topbar">
         {tab === 'matters' ? (
-          <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-lg bg-cobalt text-white">
-            <Icon.Scale size={19} />
+          <span className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-black p-1 ring-1 ring-white/20">
+            <img src="/samhita-emblem.png" alt="Samhita" className="h-full w-full object-contain" />
           </span>
         ) : (
           <button
@@ -306,9 +311,9 @@ function MobileToasts() {
   const { toasts, dismissToast } = useSamhita();
   if (!toasts.length) return null;
   const tones: Record<string, string> = {
-    ok: 'border-moss/40 bg-[#f3f8f5] text-moss',
-    warn: 'border-ochre/40 bg-[#fbf5ea] text-[#8a5a12]',
-    bad: 'border-seal/40 bg-[#fbf1ef] text-seal',
+    ok: 'border-moss/40 bg-[#1e1e1e] text-moss',
+    warn: 'border-ochre/40 bg-[#232323] text-[#d7d7d7]',
+    bad: 'border-seal/40 bg-[#1d1d1d] text-seal',
     info: 'border-cobalt/30 bg-cobalt-wash text-cobalt-deep',
   };
   return (
@@ -338,6 +343,7 @@ const PERSONA: Record<string, { blurb: string; powers: string; accent: string }>
 };
 
 function MobileLogin() {
+  const rootRef = useLiquidGlassPointer<HTMLDivElement>();
   const { login, backendOnline, demoMode } = useSamhita();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -345,31 +351,35 @@ function MobileLogin() {
   const signIn = async (id: string) => {
     setBusy(id);
     setError(null);
-    const res = await login(id);
+    const u = USERS.find((x) => x.id === id);
+    if (!u) { setBusy(null); return; }
+    const res = await login(u.username, u.password);
     setBusy(null);
     if (!res.ok) setError(res.error || 'Could not sign in.');
   };
 
   return (
-    <div className="mobile-root bg-paper">
+    <div ref={rootRef} className="mobile-root lg-shell bg-paper">
+      <GradientCanvas mono />
+      <div className="lg-tint" aria-hidden="true" />
       <section className="m-mask-in relative overflow-hidden bg-ink px-5 pb-7 pt-6 text-paper-soft">
         <div className="paper-grain pointer-events-none absolute inset-0 opacity-40" />
         <div className="pointer-events-none absolute -bottom-10 -right-6 select-none hindi text-[170px] font-bold leading-none text-white/[0.05]" aria-hidden>संहिता</div>
         <div className="relative flex items-center justify-between">
           <div className="flex items-center gap-2.5">
-            <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-paper-soft text-ink"><Icon.Scale size={20} /></span>
+            <span className="flex h-11 w-11 items-center justify-center overflow-hidden rounded-lg bg-black p-1 ring-1 ring-white/20"><img src="/samhita-emblem.png" alt="" className="h-full w-full object-contain" /></span>
             <div>
               <div className="display text-[22px] leading-none">Samhita</div>
               <div className="mt-1 text-[9px] uppercase tracking-[0.2em] text-paper/50">Mobile companion</div>
             </div>
           </div>
           <span className="inline-flex items-center gap-1.5 rounded-full border border-white/20 px-3 py-1.5 text-[10px] uppercase tracking-[0.14em] text-paper/75">
-            <span className={`dot ${backendOnline ? 'bg-[#7bd3a5]' : 'bg-mustard'}`} /> {backendOnline ? (demoMode ? 'Backend reachable' : 'API') : 'Demo'}
+            <span className={`dot ${backendOnline ? 'bg-[#bababa]' : 'bg-mustard'}`} /> {backendOnline ? (demoMode ? 'Backend reachable' : 'API') : 'Demo'}
           </span>
         </div>
         <div className="relative mt-6">
-          <div className="eyebrow !text-paper/50">One agreement · two firms</div>
-          <h1 className="display mt-2 text-[34px] leading-[1.05]">Every word accounted for, <span className="display-italic text-[#9eb2ff]">in your hand.</span></h1>
+          <div className="eyebrow !text-white/65">One agreement · two firms</div>
+          <h1 className="display mt-2 text-[34px] leading-[1.05]">Every word accounted for, <span className="display-italic text-[#bababa]">in your hand.</span></h1>
           <p className="mt-3 text-[13.5px] leading-relaxed text-paper/70">Sign in with the same seat as desktop. Drafts, review table, sources, merge approvals and AI states stay in sync through the same API.</p>
         </div>
       </section>
@@ -382,7 +392,7 @@ function MobileLogin() {
           </div>
         </div>
         <p className="mt-1.5 text-[12.5px] text-ink-faint">
-          Local demo password <code className="mono rounded bg-ink/5 px-1.5 py-0.5 text-[12px] text-ink">{DEMO_PASSWORD}</code>
+          Each seat signs in automatically with its own role-scoped demo credentials. Full credential list on the <a href="/login" className="underline">login page</a>.
         </p>
         {error && (
           <div className="mt-3 flex items-center gap-2 rounded-lg border border-seal/30 bg-seal/5 px-3 py-2.5 text-[12.5px] text-seal" role="alert">
@@ -399,7 +409,7 @@ function MobileLogin() {
                 onClick={() => signIn(u.id)}
                 disabled={busy !== null}
                 className="card relative w-full overflow-hidden rounded-2xl p-4 text-left transition active:scale-[0.99] disabled:opacity-60"
-                aria-label={`Sign in as ${u.name}, ${u.title}`}
+                aria-label={`Sign in as ${u.name}, ${u.designation || u.title}`}
               >
                 <span className={`absolute inset-y-0 left-0 w-1 ${p.accent}`} />
                 <div className="flex items-start gap-3">

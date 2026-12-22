@@ -8,7 +8,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from . import routes_ai, routes_documents, routes_merge, routes_workspace
+from . import routes_admin, routes_agent, routes_ai, routes_assistant, routes_cowork, routes_documents, routes_merge, routes_research, routes_workspace, routes_writing
 from .config import get_settings
 from .db import SessionLocal, init_db
 from .deps import has_cap, ws_user
@@ -36,6 +36,12 @@ app.add_middleware(
 @app.on_event("startup")
 def _startup():
     init_db()
+    db = SessionLocal()
+    try:
+        from .services_config import refresh_runtime
+        refresh_runtime(db)
+    finally:
+        db.close()
 
 
 @app.middleware("http")
@@ -92,6 +98,13 @@ app.include_router(routes_workspace.router)
 app.include_router(routes_documents.router)
 app.include_router(routes_merge.router)
 app.include_router(routes_ai.router)
+app.include_router(routes_cowork.router)
+app.include_router(routes_research.router)
+app.include_router(routes_assistant.router)
+app.include_router(routes_writing.router)
+app.include_router(routes_admin.router)
+app.include_router(routes_admin.public_router)
+app.include_router(routes_agent.router)
 
 
 @app.get("/api/health")

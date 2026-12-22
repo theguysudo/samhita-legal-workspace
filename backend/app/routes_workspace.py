@@ -5,11 +5,12 @@ import secrets
 import zipfile
 from datetime import timedelta
 
-from fastapi import APIRouter, Depends, File, Form, Query, UploadFile
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import JSONResponse, Response, StreamingResponse
-from sqlalchemy import select
+from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from . import email_service, services_config
 from .config import get_settings
 from .db import get_db
 from .deps import (
@@ -22,6 +23,7 @@ from .models import (
     Activity, Branch, Client, Document, Firm, Folder, Invitation, Matter, MatterMembership, ReviewRequest,
     StoredFile, User, utcnow,
 )
+from .rate_limit import login_account_limiter, login_ip_limiter
 from .realtime import hub
 from .security import files_dir, issue_token, load_encrypted, new_token, password_hash, token_hash, verify_password
 
@@ -31,13 +33,34 @@ router = APIRouter(prefix="/api")
 # ---- auth ------------------------------------------------------------------
 
 @router.post("/auth/login")
-def login(body: dict, db: Session = Depends(get_db)):
+def login(body: dict, request: Request, db: Session = Depends(get_db)):
     email = body.get("email") if isinstance(body.get("email"), str) else ""
     email = email.strip().lower()[:254]
     password = body.get("password") if isinstance(body.get("password"), str) else ""
-    user = db.scalar(select(User).where(User.email == email))
-    if user is None or not user.active or not verify_password(password, user.password_hash):
+    if len(password) > 1024:
         raise bad_request("INVALID_CREDENTIALS", "Invalid email or password")
+    ip = (request.client.host if request.client else "unknown") or "unknown"
+    acct_key = f"{ip}|{email}"
+    retry = max(login_account_limiter.retry_after(acct_key), login_ip_limiter.retry_after(f"ip|{ip}"))
+    if retry:
+        raise HTTPException(status_code=429, detail={
+            "code": "RATE_LIMITED",
+            "message": f"Too many failed sign-in attempts. Try again in {retry} seconds.",
+            "retry_after": retry,
+        })
+    ident = email
+    if not ident and isinstance(body.get("username"), str):
+        ident = body["username"].strip().lower()[:254]
+    user = db.scalar(select(User).where(or_(User.email == ident, User.username == ident)))
+    if user is None or not user.active or not verify_password(password, user.password_hash):
+        # Count failures per account+IP and per IP; a successful login clears the account bucket.
+        login_account_limiter.hit(acct_key)
+        login_ip_limiter.hit(f"ip|{ip}")
+        raise bad_request("INVALID_CREDENTIALS", "Invalid email or password")
+    if getattr(user, "is_admin", False):
+        # Administrators use the dedicated admin portal; employee sign-in never issues admin sessions.
+        raise bad_request("USE_ADMIN_LOGIN", "Administrator accounts must sign in through the admin portal.")
+    login_account_limiter.reset(acct_key)
     token = issue_token(user.id, user.firm_id, user.token_version)
     return {"access_token": token, "token_type": "bearer", "user": serialize_user(user)}
 
@@ -46,8 +69,13 @@ def login(body: dict, db: Session = Depends(get_db)):
 def me(user: User = Depends(get_current_user), db: Session = Depends(get_db)):
     firm = db.get(Firm, user.firm_id) if user.firm_id else None
     matters = db.scalars(select(MatterMembership).where(MatterMembership.user_id == user.id)).all()
+    matter_rows = []
+    for m in matters:
+        mt = db.get(Matter, m.matter_id)
+        matter_rows.append({"id": m.matter_id, "role": m.role, "name": mt.name if mt else m.matter_id})
     return {"user": serialize_user(user), "firm": {"id": firm.id, "name": firm.name} if firm else None,
-            "matters": [{"id": m.matter_id, "role": m.role} for m in matters]}
+            "matters": matter_rows,
+            "workspace": services_config.get_workspace_config(db)}
 
 
 @router.post("/auth/change-password")
@@ -256,8 +284,27 @@ def create_invitation(matter_id: str, body: dict, user: User = Depends(get_curre
     db.add(inv)
     log(db, matter_id, user.id, "invitation.created", "invitation", inv.id, {"role": role, "expires_at": inv.expires_at.isoformat() + "Z"})
     db.commit()
-    # Email delivery is skipped locally; the single-use link is returned for the partner to share.
-    return invitation_out(inv, token=token)
+    # Deliver the single-use link by email when a provider is configured; always return the link
+    # to the partner so the demo stays usable offline or before email is connected.
+    settings = get_settings()
+    absolute_link = f"{settings.public_base_url.rstrip('/')}/invite/{token}"
+    try:
+        delivery = email_service.send_invitation_email(
+            email, link=absolute_link, role=role,
+            expires_at=inv.expires_at.isoformat() + "Z", db=db,
+        )
+    except Exception:
+        delivery = {"sent": False, "status": "failed", "provider": settings.email_provider,
+                    "message": "Invitation email could not be sent."}
+    out = invitation_out(inv, token=token)
+    out["invite_url"] = absolute_link
+    out["email_delivery"] = {
+        "sent": bool(delivery.get("sent")),
+        "status": delivery.get("status"),
+        "provider": delivery.get("provider"),
+        "message": delivery.get("message"),
+    }
+    return out
 
 
 @router.get("/matters/{matter_id}/invitations")

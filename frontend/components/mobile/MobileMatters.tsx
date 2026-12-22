@@ -23,7 +23,7 @@ export function MobileMatters({ matters, onOpen }: { matters: Matter[]; onOpen: 
         <div className="paper-grain pointer-events-none absolute inset-0 opacity-40" />
         <div className="pointer-events-none absolute -bottom-8 -right-3 select-none hindi text-[150px] font-bold leading-none text-white/[0.05]" aria-hidden>स</div>
         <div className="relative">
-          <div className="eyebrow !text-paper/50">Matter HQ · {user.firm}</div>
+          <div className="eyebrow !text-white/65">Matter HQ · {user.firm}</div>
           <h1 className="display mt-2 text-[30px] leading-[1.05]">Good morning, {user.first}.</h1>
           <p className="mt-2 text-[13px] leading-relaxed text-paper/70">
             {matters.length === 1 ? 'You can see one matter.' : `You can see ${matters.length} matters.`} Everything else stays hidden on this seat too.

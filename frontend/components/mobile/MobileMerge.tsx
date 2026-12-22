@@ -15,7 +15,7 @@ const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 const nowStamp = () => new Date().toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false });
 
 function SourceChip({ kind, name }: { kind: 'BASE' | 'OURS' | 'THEIRS'; name: string }) {
-  const c = kind === 'BASE' ? '#141414' : kind === 'OURS' ? '#c9a227' : '#1f3fb0';
+  const c = kind === 'BASE' ? '#f1f1f1' : kind === 'OURS' ? '#c2c2c2' : '#bababa';
   return (
     <div className="min-w-0 flex-1 rounded-xl border border-line bg-paper-soft px-2.5 py-2">
       <div className="flex items-center gap-1.5">
@@ -398,9 +398,9 @@ export function MobileMerge({
   const revealBlocks = previewIsCurrent && latestPreview ? latestPreview.mergedBlocks : resolvedBlocks;
 
   const layerCards: { key: 'base' | 'ours' | 'theirs'; tag: string; title: string; sub: string; color: string; blocks: Block[] }[] = [
-    { key: 'base', tag: 'BASE', title: `Shared base · r${live?.baseRev?.rev ?? '?'}`, sub: 'starting draft both branches share', color: '#3e3a34', blocks: live?.baseRev?.blocks || [] },
-    { key: 'ours', tag: 'OURS', title: `${targetName} · r${oursHead?.rev ?? '?'}`, sub: `into target · ${USERS.find((u) => u.id === target?.author_id)?.first || '—'}`, color: '#c9a227', blocks: oursHead?.blocks || [] },
-    { key: 'theirs', tag: 'THEIRS', title: `${sourceName} · r${theirsHead?.rev ?? '?'}`, sub: `from source · ${USERS.find((u) => u.id === source?.author_id)?.first || '—'}`, color: '#1f3fb0', blocks: theirsHead?.blocks || [] },
+    { key: 'base', tag: 'BASE', title: `Shared base · r${live?.baseRev?.rev ?? '?'}`, sub: 'starting draft both branches share', color: '#999999', blocks: live?.baseRev?.blocks || [] },
+    { key: 'ours', tag: 'OURS', title: `${targetName} · r${oursHead?.rev ?? '?'}`, sub: `into target · ${USERS.find((u) => u.id === target?.author_id)?.first || '—'}`, color: '#c2c2c2', blocks: oursHead?.blocks || [] },
+    { key: 'theirs', tag: 'THEIRS', title: `${sourceName} · r${theirsHead?.rev ?? '?'}`, sub: `from source · ${USERS.find((u) => u.id === source?.author_id)?.first || '—'}`, color: '#bababa', blocks: theirsHead?.blocks || [] },
   ];
   const activeCard = layerCards.find((c) => c.key === activeLayer) || layerCards[2];
   const activeDiffBlocks = activeLayer === 'base' ? activeCard.blocks : activeCard.blocks.filter((b) => {
@@ -440,7 +440,7 @@ export function MobileMerge({
       {/* Branch pickers: into / from */}
       <div className="space-y-2.5">
         <div className="rounded-2xl border border-mustard/35 bg-mustard/[0.06] p-3">
-          <div className="m-label !text-[#6b520d]">Into · target (OURS)</div>
+          <div className="m-label !text-[#d7d7d7]">Into · target (OURS)</div>
           <div className="mt-2 flex flex-wrap items-center gap-2">
             <select
               className="input min-w-0 flex-1 !w-auto text-[14px] font-semibold"
@@ -529,7 +529,7 @@ export function MobileMerge({
 
           {/* ---------- Stacked copies: tap a layer ---------- */}
           <section className="m-stack p-3">
-            <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(20,20,20,0.06) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
+            <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(20, 20, 20, 0.06) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
             <div className="relative flex items-center justify-between gap-2">
               <div>
                 <div className="m-label">Stacked copies</div>
@@ -551,11 +551,11 @@ export function MobileMerge({
                     data-active={on}
                     onClick={() => setActiveLayer(c.key)}
                     className="m-stack-card w-full px-3 py-2.5 text-left"
-                    style={{ marginLeft: i * 8, width: `calc(100% - ${i * 8}px)`, borderTop: `3px solid ${c.color}`, zIndex: on ? 30 : 10 + i, background: on ? '#fffdf8' : '#f5f2eb' }}
+                    style={{ marginLeft: i * 8, width: `calc(100% - ${i * 8}px)`, borderTop: `3px solid ${c.color}`, zIndex: on ? 30 : 10 + i, background: on ? '#161616' : '#1c1c1c' }}
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="m-label" style={{ color: c.color }}>{c.tag} · LEAD-0{i + 1}</span>
-                      <span className="rounded-full px-2 py-[3px] text-[9.5px] font-semibold uppercase tracking-[0.06em]" style={{ background: c.key === 'base' ? 'rgba(20,20,20,0.08)' : c.key === 'ours' ? 'rgba(201,162,39,0.28)' : 'rgba(31,63,176,0.14)', color: c.key === 'theirs' ? '#1f3fb0' : c.key === 'ours' ? '#6b520d' : '#3e3a34' }}>
+                      <span className="rounded-full px-2 py-[3px] text-[9.5px] font-semibold uppercase tracking-[0.06em]" style={{ background: c.key === 'base' ? 'rgba(255, 255, 255, 0.08)' : c.key === 'ours' ? 'rgba(161, 161, 161, 0.28)' : 'rgba(164, 164, 164, 0.16)', color: c.key === 'theirs' ? '#bababa' : c.key === 'ours' ? '#d7d7d7' : '#999999' }}>
                         {c.key === 'base' ? 'saved' : `rev ${c.blocks.length ? (c.key === 'ours' ? oursHead?.rev : theirsHead?.rev) : '?'}`}
                       </span>
                     </div>
@@ -684,7 +684,7 @@ export function MobileMerge({
                         </button>
                       )}
                       {canEdit && live.conflicts.length > 0 && (
-                        <div className="rounded-xl bg-ochre/10 px-3 py-2.5 text-[12px] leading-snug text-[#8a5a12]">
+                        <div className="rounded-xl bg-ochre/10 px-3 py-2.5 text-[12px] leading-snug text-[#d7d7d7]">
                           Resolve the {live.conflicts.length} clash{live.conflicts.length > 1 ? 'es' : ''} above with a reason, then generate a fresh preview.
                         </div>
                       )}
@@ -722,8 +722,8 @@ export function MobileMerge({
 
                     <div className="mt-3 space-y-2" role="radiogroup" aria-label={`Resolution for ${c.clauseLabel}`}>
                       {[
-                        { key: 'ours' as const, title: `${targetOwner}’s draft · target`, value: oTxt, tone: '#c9a227', color: '#6b520d' },
-                        { key: 'theirs' as const, title: `${sourceOwner}’s draft · source`, value: tTxt, tone: '#1f3fb0', color: '#1f3fb0' },
+                        { key: 'ours' as const, title: `${targetOwner}’s draft · target`, value: oTxt, tone: '#c2c2c2', color: '#d7d7d7' },
+                        { key: 'theirs' as const, title: `${sourceOwner}’s draft · source`, value: tTxt, tone: '#bababa', color: '#bababa' },
                       ].map((o) => {
                         const selected = r?.choice === o.key;
                         return (
@@ -783,7 +783,7 @@ export function MobileMerge({
                         <div className="mt-2 flex flex-wrap gap-1.5">
                           {live.conflicts.map((x, i) => {
                             const okRes = !!(resolutions[x.id]?.choice && (resolutions[x.id]?.reason || '').trim());
-                            return <span key={x.id} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium ${okRes ? 'border-moss/35 bg-moss/10 text-[#1f5a40]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>{String(i + 1).padStart(2, '0')} {x.clauseLabel} · {okRes ? resolutions[x.id].choice : 'open'}</span>;
+                            return <span key={x.id} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium ${okRes ? 'border-moss/35 bg-moss/10 text-[#d0d0d0]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>{String(i + 1).padStart(2, '0')} {x.clauseLabel} · {okRes ? resolutions[x.id].choice : 'open'}</span>;
                           })}
                         </div>
                       </div>
@@ -887,7 +887,7 @@ export function MobileMerge({
                       {isPartner && pp && (
                         <button className="btn btn-primary w-full" onClick={() => approve(pp)} disabled={!!busy}><Icon.Shield size={14} /> Approve exact preview as Maya</button>
                       )}
-                      {!isPartner && pp && <span className="block rounded-xl bg-ochre/15 px-3 py-2.5 text-[12px] font-medium text-[#6b520d]">Partner approval required — sign in as Maya to approve and merge.</span>}
+                      {!isPartner && pp && <span className="block rounded-xl bg-ochre/15 px-3 py-2.5 text-[12px] font-medium text-[#d7d7d7]">Partner approval required — sign in as Maya to approve and merge.</span>}
                     </div>
                     {unresolvedConflicts.length > 0 && <p className="mt-2 text-[11.5px] font-medium text-seal">{unresolvedConflicts.length} clash{unresolvedConflicts.length > 1 ? 'es' : ''} still need a chosen wording and reason.</p>}
                   </>
@@ -1009,11 +1009,11 @@ export function MobileMerge({
               <div key={r.blockId} className={`rounded-xl border p-3 ${isConflict ? 'border-seal/35 bg-seal/[0.04]' : 'border-ink/12 bg-paper-soft'}`}>
                 <div className="flex items-start justify-between gap-2">
                   <span className="text-[13px] font-semibold text-ink">{r.clauseLabel}</span>
-                  <span className={`shrink-0 text-right text-[11px] font-semibold ${isConflict ? 'text-seal' : r.outcome === 'ours' ? 'text-cobalt-deep' : r.outcome === 'theirs' ? 'text-[#1f5a40]' : 'text-ink-faint'}`}>{outcomeLabel}</span>
+                  <span className={`shrink-0 text-right text-[11px] font-semibold ${isConflict ? 'text-seal' : r.outcome === 'ours' ? 'text-cobalt-deep' : r.outcome === 'theirs' ? 'text-[#d0d0d0]' : 'text-ink-faint'}`}>{outcomeLabel}</span>
                 </div>
                 <div className="mt-2 space-y-1.5 text-[12px] leading-snug">
                   <div className="rounded-lg bg-ink/[0.035] px-2.5 py-1.5 text-ink-faint"><span className="m-label mr-1.5">Start</span>{r.base ? blockText(r.base) : '—'}</div>
-                  <div className="rounded-lg border border-mustard/30 bg-mustard/[0.06] px-2.5 py-1.5 text-ink-soft"><span className="m-label mr-1.5 !text-[#6b520d]">{targetName}</span>{r.ours ? blockText(r.ours) : 'Removed'}</div>
+                  <div className="rounded-lg border border-mustard/30 bg-mustard/[0.06] px-2.5 py-1.5 text-ink-soft"><span className="m-label mr-1.5 !text-[#d7d7d7]">{targetName}</span>{r.ours ? blockText(r.ours) : 'Removed'}</div>
                   <div className="rounded-lg border border-cobalt/25 bg-cobalt/[0.045] px-2.5 py-1.5 text-ink-soft"><span className="m-label mr-1.5 !text-cobalt">{sourceName}</span>{r.theirs ? blockText(r.theirs) : 'Removed'}</div>
                 </div>
               </div>

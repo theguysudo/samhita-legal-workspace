@@ -85,11 +85,17 @@ def access(db: Session, user: User, matter_id: str) -> tuple[Matter, MatterMembe
     Deleted membership rows take effect immediately for HTTP, WS and reconnecting clients.
     """
     matter = db.get(Matter, matter_id)
-    if matter is None or user.firm_id is None or matter.firm_id != user.firm_id:
+    is_admin = bool(getattr(user, "is_admin", False))
+    if matter is None:
+        raise not_found()
+    if not is_admin and (user.firm_id is None or matter.firm_id != user.firm_id):
         raise not_found()
     m = db.scalar(select(MatterMembership).where(
         MatterMembership.user_id == user.id, MatterMembership.matter_id == matter_id))
     if m is None or m.role not in ROLE_CAPS:
+        if is_admin:
+            # Workspace admins get full oversight access without counting as a matter partner.
+            return matter, MatterMembership(user_id=user.id, matter_id=matter_id, role="partner")
         raise not_found()
     return matter, m
 
@@ -155,7 +161,8 @@ _SAFE_LOG_KEYS = {"document_id", "branch_id", "from_branch_id", "into_branch_id"
                   "request_id", "review_request_id", "preview_id", "approval_id", "comment_id", "conflict_id",
                   "root_id", "op_id", "block_id", "branch_name", "kind", "size", "version", "attempt",
                   "service", "role", "old_role", "new_role", "applied", "reason", "auto_merged", "unresolved",
-                  "choice", "expires_at", "combined_hash", "target_branch_id", "document_id", "replaces_file_id"}
+                  "choice", "expires_at", "combined_hash", "target_branch_id", "document_id", "replaces_file_id",
+                  "provider", "model", "fallback", "room_id", "message_id", "task_id", "online"}
 
 
 def _safe_meta(meta: dict | None) -> dict:
@@ -181,7 +188,23 @@ def log(db: Session, matter_id: str, actor_id: str | None, action: str,
 
 
 def serialize_user(u: User) -> dict:
-    return {"id": u.id, "name": u.name, "email": u.email, "firm_id": u.firm_id, "role": u.role}
+    return {
+        "id": u.id,
+        "name": u.name,
+        "email": u.email,
+        "firm_id": u.firm_id,
+        "role": u.role,
+        "is_admin": bool(getattr(u, "is_admin", False)),
+        "access_level": getattr(u, "access_level", "standard") or "standard",
+        "username": getattr(u, "username", None),
+        "designation": getattr(u, "designation", "") or "",
+    }
+
+
+def require_admin(user: User = Depends(get_current_user)) -> User:
+    if not getattr(user, "is_admin", False):
+        raise forbidden("Administrator access is required for this action")
+    return user
 
 
 def caps_for(m: MatterMembership) -> dict:

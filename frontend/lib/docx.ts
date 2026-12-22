@@ -90,7 +90,8 @@ function zipStore(files: { name: string; data: Uint8Array }[]): Uint8Array {
 }
 
 function runXml(r: Run): string {
-  const rPr = r.bold || r.italic ? `<w:rPr>${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}</w:rPr>` : '';
+  const props = `${r.bold ? '<w:b/>' : ''}${r.italic ? '<w:i/>' : ''}${r.underline ? '<w:u w:val="single"/>' : ''}${r.strike ? '<w:strike/>' : ''}${r.highlight ? '<w:highlight w:val="yellow"/>' : ''}`;
+  const rPr = props ? `<w:rPr>${props}</w:rPr>` : '';
   // split on newlines inside a run
   const parts = r.text.split('\n');
   return parts
@@ -100,7 +101,7 @@ function runXml(r: Run): string {
 
 function blockXml(bl: Block, numberedIndex: number): string {
   const style =
-    bl.type === 'title' ? '<w:pStyle w:val="Title"/>' : bl.type === 'heading' ? '<w:pStyle w:val="Heading2"/>' : '';
+    bl.type === 'title' ? '<w:pStyle w:val="Title"/>' : bl.type === 'heading' ? '<w:pStyle w:val="Heading2"/>' : bl.type === 'quote' ? '<w:pStyle w:val="Quote"/><w:ind w:left="460"/>' : '';
   const numPr =
     bl.type === 'bullet'
       ? '<w:numPr><w:ilvl w:val="0"/><w:numId w:val="1"/></w:numPr>'
@@ -138,6 +139,7 @@ const STYLES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <w:style w:type="paragraph" w:default="1" w:styleId="Normal"><w:name w:val="Normal"/></w:style>
 <w:style w:type="paragraph" w:styleId="Title"><w:name w:val="Title"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="40"/></w:rPr></w:style>
 <w:style w:type="paragraph" w:styleId="Heading2"><w:name w:val="heading 2"/><w:basedOn w:val="Normal"/><w:rPr><w:b/><w:sz w:val="28"/></w:rPr></w:style>
+<w:style w:type="paragraph" w:styleId="Quote"><w:name w:val="Quote"/><w:basedOn w:val="Normal"/><w:rPr><w:i/></w:rPr></w:style>
 </w:styles>`;
 
 const NUMBERING = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
@@ -248,6 +250,9 @@ export async function importDocxFile(file: File): Promise<{ blocks: Block[]; not
       const rPr = r.getElementsByTagNameNS(W, 'rPr')[0];
       const bold = !!(rPr && rPr.getElementsByTagNameNS(W, 'b').length);
       const italic = !!(rPr && rPr.getElementsByTagNameNS(W, 'i').length);
+      const underline = !!(rPr && rPr.getElementsByTagNameNS(W, 'u').length);
+      const strike = !!(rPr && rPr.getElementsByTagNameNS(W, 'strike').length);
+      const highlight = !!(rPr && rPr.getElementsByTagNameNS(W, 'highlight').length);
       let t = '';
       const kids = Array.from(r.childNodes);
       for (const k of kids) {
@@ -257,7 +262,7 @@ export async function importDocxFile(file: File): Promise<{ blocks: Block[]; not
         else if (el.namespaceURI === W && el.localName === 'tab') t += ' ';
         else if (el.namespaceURI === W && el.localName === 'br') t += '\n';
       }
-      if (t) runs.push({ text: t, bold: bold || undefined, italic: italic || undefined });
+      if (t) runs.push({ text: t, bold: bold || undefined, italic: italic || undefined, underline: underline || undefined, strike: strike || undefined, highlight: highlight || undefined });
     }
     const full = runs.map((r) => r.text).join('');
     if (full.trim() === '' && !runs.length) return;
@@ -272,6 +277,7 @@ export async function importDocxFile(file: File): Promise<{ blocks: Block[]; not
     let type: BlockType = 'paragraph';
     if (/title/i.test(style)) type = 'title';
     else if (/heading/i.test(style)) type = 'heading';
+    else if (/quote/i.test(style)) type = 'quote';
     else if (numId) type = numId === '1' || /bullet/i.test(style) ? 'bullet' : 'numbered';
     // merge adjacent runs with the same style
     const merged: Run[] = [];

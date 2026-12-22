@@ -1,19 +1,20 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useParams } from 'next/navigation';
 import { useSamhita } from '@/lib/store';
 import { MatterHeader, MatterShell } from '@/components/MatterTabs';
 import { Avatar, Chip } from '@/components/Shell';
 import { Icon } from '@/components/icons';
 import { ROLE_MATRIX, Role, USERS } from '@/lib/demo';
+import { api, ApiFailure, getToken } from '@/lib/api';
 
 const ROLE_LABEL: Record<Role, string> = { partner: 'Partner', editor: 'Editor', invited_reviewer: 'Invited reviewer' };
 const ROLE_TONE: Record<Role, 'dark' | 'cobalt' | 'ochre'> = { partner: 'dark', editor: 'cobalt', invited_reviewer: 'ochre' };
 
 export default function TeamPage() {
   const { id: matterId } = useParams<{ id: string }>();
-  const { state, user, roleIn, isMember, removeMember, setMemberRole, createInvite, acceptInvite, toast, getMatter, addMember } = useSamhita();
+  const { state, user, roleIn, isMember, removeMember, setMemberRole, createInvite, acceptInvite, toast, getMatter, addMember, backendOnline } = useSamhita();
   const matter = getMatter(matterId);
   const myRole = roleIn(matterId);
   const isPartner = myRole === 'partner';
@@ -23,15 +24,26 @@ export default function TeamPage() {
   const [email, setEmail] = useState('');
   const [role, setRole] = useState<Role>('invited_reviewer');
   const [ttl, setTtl] = useState(24);
-  const [lastLink, setLastLink] = useState<{ url: string; expiresAt: number; email: string } | null>(null);
+  const [lastLink, setLastLink] = useState<{ url: string; expiresAt: number; email: string; delivery?: { sent: boolean; status?: string; provider?: string; message?: string } | null } | null>(null);
+  const [serverInvites, setServerInvites] = useState<{ id: string; email: string; role: string; expires_at: string; status: string }[]>([]);
   const [acceptToken, setAcceptToken] = useState('');
   const [confirmRemove, setConfirmRemove] = useState<string | null>(null);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [acceptMsg, setAcceptMsg] = useState<{ ok: boolean; text: string } | null>(null);
 
+  useEffect(() => {
+    if (!isPartner || !getToken()) return;
+    let alive = true;
+    api<{ invitations?: { id: string; email: string; role: string; expires_at: string; status: string }[] }>(`/matters/${matterId}/invitations`, { silent: true })
+      .then((res) => { if (alive && Array.isArray(res.invitations)) setServerInvites(res.invitations); })
+      .catch(() => { /* history stays local offline */ });
+    return () => { alive = false; };
+  }, [matterId, isPartner]);
+
   if (!matter || !isMember(matterId) || !user) return null;
 
-  const makeInvite = () => {
+
+  const makeInvite = async () => {
     setInviteError(null);
     setLastLink(null);
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email.trim())) {
@@ -42,13 +54,42 @@ export default function TeamPage() {
       setInviteError('Only a partner can create invitations.');
       return;
     }
-    const inv = createInvite(matterId, email, role, ttl);
+    const inviteRole = role === 'partner' ? 'editor' : role;
+    if (getToken() && backendOnline !== false) {
+      try {
+        const res = await api<{
+          id: string; token: string; invite_url?: string; expires_at: string; email: string; role: string;
+          email_delivery?: { sent: boolean; status?: string; provider?: string; message?: string };
+        }>(`/matters/${matterId}/invitations`, {
+          body: { email: email.trim().toLowerCase(), role: inviteRole, ttl_hours: ttl },
+        });
+        const url = res.invite_url && /^https?:\/\//.test(res.invite_url) ? res.invite_url : `${window.location.origin}/invite/${res.token}`;
+        setLastLink({ url, expiresAt: Date.parse(res.expires_at), email: res.email || email.trim().toLowerCase(), delivery: res.email_delivery || null });
+        setServerInvites((prev) => [{ id: res.id, email: res.email || email.trim().toLowerCase(), role: res.role || inviteRole, expires_at: res.expires_at, status: 'pending' }, ...prev]);
+        toast({
+          tone: res.email_delivery?.sent ? 'ok' : 'warn',
+          title: res.email_delivery?.sent ? 'Invitation emailed' : 'Invitation created — email not sent',
+          body: res.email_delivery?.sent
+            ? `Single-use link emailed to ${res.email || email} via ${res.email_delivery.provider || 'configured provider'}.`
+            : (res.email_delivery?.message || 'Email delivery is not configured. Copy the exclusive link below.'),
+        });
+        return;
+      } catch (err) {
+        const f = err as ApiFailure;
+        if (!f.offline) {
+          setInviteError(f.message || 'Could not create the invitation on the server.');
+          return;
+        }
+        // Backend unreachable: fall through to the local demo invitation below.
+      }
+    }
+    const inv = createInvite(matterId, email, inviteRole, ttl);
     if (!inv) {
       setInviteError('Only a partner with current access to this matter can invite.');
       return;
     }
-    setLastLink({ url: `${window.location.origin}/invite/${inv.token}`, expiresAt: inv.expiresAt, email: inv.email });
-    toast({ tone: 'ok', title: 'Invitation created', body: `Single-use link for ${inv.email}, expires in ${ttl}h.` });
+    setLastLink({ url: `${window.location.origin}/invite/${inv.token}`, expiresAt: inv.expiresAt, email: inv.email, delivery: null });
+    toast({ tone: 'ok', title: 'Invitation created offline', body: `Single-use link for ${inv.email}, expires in ${ttl}h. Start the backend to send it by email.` });
   };
 
   const useDirect = (token: string) => {
@@ -67,7 +108,7 @@ export default function TeamPage() {
       <MatterHeader matterId={matterId} title="Team & access" subtitle="Who can read, edit, review, approve and merge in this matter. Only a partner may change roles, remove members or invite." />
 
       {!isPartner && (
-        <div className="mb-4 flex items-center gap-2 rounded-lg border border-ochre/30 bg-ochre/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#8a5a12]">
+        <div className="mb-4 flex items-center gap-2 rounded-lg border border-ochre/30 bg-ochre/[0.07] px-3.5 py-2.5 text-[12.5px] text-[#d7d7d7]">
           <Icon.Eye size={14} /> You are viewing the team as {ROLE_LABEL[myRole!]}. Role changes, removal and invitations are partner-only and disabled here.
         </div>
       )}
@@ -176,7 +217,7 @@ export default function TeamPage() {
             <div className="eyebrow">Invite a lawyer</div>
             <h3 className="display mt-1 text-[22px]">Single-use, expiring link</h3>
             <p className="mt-1.5 text-[12.5px] leading-relaxed text-ink-faint">
-              No email is sent in this local prototype — the link is shown here for you to copy. It works once, expires, and only the invited email can accept it.
+              Sent by email through the provider configured in Admin → API services (Brevo or Resend). The exclusive link is always shown here too. It works once, expires, and only the invited email can accept it.
             </p>
             <div className="mt-4 space-y-3">
               <div>
@@ -189,7 +230,6 @@ export default function TeamPage() {
                   <select id="inv-role" className="input" value={role} onChange={(e) => setRole(e.target.value as Role)} disabled={!isPartner}>
                     <option value="invited_reviewer">Invited reviewer</option>
                     <option value="editor">Editor</option>
-                    <option value="partner">Partner</option>
                   </select>
                 </div>
                 <div>
@@ -209,7 +249,15 @@ export default function TeamPage() {
               {lastLink && (
                 <div className="fade-up rounded-lg border border-moss/30 bg-moss/[0.05] p-3">
                   <div className="text-[11.5px] font-semibold text-moss">Link ready for {lastLink.email} · expires {new Date(lastLink.expiresAt).toLocaleString()}</div>
-                  <div className="mono mt-1.5 break-all rounded bg-white px-2 py-1.5 text-[11px] text-ink-soft">{lastLink.url}</div>
+                  <div className={`mt-2 flex items-start gap-2 rounded-md border px-2.5 py-2 text-[11px] leading-snug ${lastLink.delivery?.sent ? 'border-moss/30 bg-moss/10 text-[#d0d0d0]' : 'border-ochre/30 bg-ochre/[0.07] text-[#d7d7d7]'}`}>
+                    {lastLink.delivery?.sent ? <Icon.Check size={12} className="mt-0.5 shrink-0" /> : <Icon.Info size={12} className="mt-0.5 shrink-0" />}
+                    <span>
+                      {lastLink.delivery?.sent
+                        ? `Email sent to ${lastLink.email} via ${lastLink.delivery.provider || 'configured provider'}.`
+                        : `Email not sent${lastLink.delivery?.message ? ` — ${lastLink.delivery.message}` : ''}. Configure Brevo or Resend in Admin → API services, or copy the link below.`}
+                    </span>
+                  </div>
+                  <div className="mono mt-1.5 break-all rounded bg-white/[0.06] px-2 py-1.5 text-[11px] text-ink-soft">{lastLink.url}</div>
                   <div className="mt-2 flex flex-wrap gap-1.5">
                     <button
                       className="btn btn-sm"
@@ -230,7 +278,21 @@ export default function TeamPage() {
           <section className="card rounded-xl p-5">
             <div className="eyebrow">Invitation history</div>
             <div className="mt-3 space-y-2">
-              {invites.length === 0 && <div className="text-[12.5px] text-ink-faint">No invitations yet for this matter.</div>}
+              {invites.length === 0 && serverInvites.length === 0 && <div className="text-[12.5px] text-ink-faint">No invitations yet for this matter.</div>}
+              {serverInvites.map((i) => {
+                const status = i.status === 'pending' ? 'Active' : i.status === 'used' ? 'Used' : i.status === 'revoked' ? 'Revoked' : 'Expired';
+                return (
+                  <div key={i.id} className="flex items-center justify-between gap-2 rounded-lg border hairline bg-paper/60 px-3 py-2.5 text-[12px]">
+                    <div className="min-w-0">
+                      <div className="truncate font-medium">{i.email}</div>
+                      <div className="text-[11px] text-ink-faint">{i.role === 'invited_reviewer' ? 'Invited reviewer' : i.role === 'editor' ? 'Editor' : i.role} · expires {new Date(i.expires_at).toLocaleString()}</div>
+                    </div>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <Chip tone={status === 'Used' ? 'neutral' : status === 'Active' ? 'moss' : 'seal'}>{status}</Chip>
+                    </div>
+                  </div>
+                );
+              })}
               {invites.map((i) => {
                 const expired = Date.now() > i.expiresAt;
                 const status = i.usedAt ? 'Used' : i.revoked ? 'Revoked' : expired ? 'Expired' : 'Active';

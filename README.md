@@ -10,6 +10,12 @@ Local prototype for the Vaidh Workspace Developer Assignment (IIT Kanpur Explora
 - **Files:** Fernet encryption at rest, SHA-256 manifest verification.
 - **Docs:** python-docx block model, pypdf text extraction, stable block IDs.
 
+## Landing page & product documentation
+
+- **`/`** — white-and-black pencil landing page (no colour or gradients). A handwritten title writes itself immediately above a pen-drawn crowd; scrolling with GSAP ScrollTrigger thins the crowd from full to empty before the product description begins. Three black-and-white library photographs from Pixabay (credited on the page) are placed with the copy they illustrate: the reading room in the idea section, an old library alcove beside “Draft with evidence”, and the Mafra volumes beside The Archive. Sections cover the idea, how it works, distinct features, implementation, use cases and About the builder (Aditya Dubey). Top-nav **Docs** opens `/documentation`.
+- **`/documentation`** — product documentation matching the landing style: overview, quick start, accounts, workspace, editor, real time, Merge Studio, AI, open-law sources, admin portal, security, deployment, tests and the repository docs index. (This is separate from **`/docs`**, which is the evidence-linked document editor.)
+- **Liquid glass** — the employee workspace is solid black-and-white on pure white paper (no WebGL field, tints, gradients or coloured surfaces) with transparent frosted glass panels, black hairline rims and solid black ink panels for contrast. `frontend/app/workspace-monochrome.css` applies the monochrome treatment across `/app`, `/updates`, matters, CoWork, Atlas, Studio, Research, Assistant, Docs and Sheets, plus `/login`, invite acceptance, `/mobile`, `/admin` and the Archive shelf; the landing/docs pages stay outside that shell. Scroll containers are split from the filtered shell so sticky sidebars, topbars, dialogs and the mobile bottom nav stay pinned.
+
 ## Quick start
 
 ```bash
@@ -33,7 +39,7 @@ Or use `make setup && make seed && make dev`.
 
 ## Demo accounts
 
-All seeded accounts use the local demo password **`samhita-demo`**. Passwords and tokens are local-only; no real credentials exist in this repository.
+The seven seeded employee accounts use the local demo password **`samhita-demo`**. The administrator uses a separate restricted portal at **`/admin/login`** with **`admin`** / `ADMIN_PASSWORD` (set locally in `backend/.env` as `ADMIN_PASSWORD`) — admin accounts are refused by the employee login and every `/api/admin/*` route requires an admin token. Passwords and tokens are local-only; no real credentials exist in this repository.
 
 | User | Role | Matters |
 |---|---|---|

@@ -67,9 +67,27 @@ def seed(reset: bool = True) -> dict:
         for m in seed_data["matters"]:
             db.add(Matter(id=m["id"], firm_id=m["firm_id"], client_id=m["client_id"], name=m["name"]))
         db.flush()
+        # Demo usernames mirror the frontend handles; designation/access tier feed the admin panel.
+        _PROFILE = {
+            "A-PARTNER": ("maya.sen", "Senior Partner", "full", False),
+            "A-EDITOR": ("arjun.rao", "Senior Associate", "executive", False),
+            "B-EDITOR": ("nisha.verma", "Associate", "standard", False),
+            "B-REVIEWER": ("kabir.das", "Client reviewer", "reviewer", False),
+            "C-REVIEWER": ("rohan.iyer", "Client reviewer", "basic", False),
+            "B2-PARTNER": ("leena.shah", "Partner", "full", False),
+            "B2-EDITOR": ("priya.menon", "Associate", "executive", False),
+        }
         for u in seed_data["users"]:
+            uname, desig, access, is_admin = _PROFILE.get(u["id"], (u["email"].split("@")[0].replace(".", "-"), "", "standard", False))
             db.add(User(id=u["id"], firm_id=u["firm_id"], name=u["name"], email=u["email"].lower(),
+                        username=uname, designation=desig, access_level=access, is_admin=is_admin,
                         role=u["role"], password_hash=password_hash(password), active=True))
+        db.flush()
+        # Dedicated workspace administrator account — separate password from employee demo accounts.
+        first_firm = seed_data["firms"][0]["id"]
+        db.add(User(id="A-ADMIN", firm_id=first_firm, name="Platform Admin", email="admin@mehtarao.example",
+                    username="admin", designation="Workspace Administrator", access_level="full",
+                    is_admin=True, role="partner", password_hash=password_hash(s.admin_password), active=True))
         db.flush()
         for mm in seed_data["matter_memberships"]:
             db.add(MatterMembership(user_id=mm["user_id"], matter_id=mm["matter_id"], role=mm["role"], added_by=None))
@@ -126,7 +144,10 @@ def seed(reset: bool = True) -> dict:
                           status="active", created_by=admin)
         db.add(ctx)
         db.commit()
+        from .services_config import refresh_runtime
+        refresh_runtime(db)
         return {"status": "seeded", "password": password, "imported": imported,
-                "users": [u["email"] for u in seed_data["users"]]}
+                "users": [u["email"] for u in seed_data["users"]],
+                "admin": "admin@mehtarao.example"}
     finally:
         db.close()

@@ -2,6 +2,7 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  AccessLevel,
   ActivityItem,
   AI_PROPOSALS,
   ArchiveItem,
@@ -28,7 +29,8 @@ import {
   blockText,
   htmlToRuns,
 } from './demo';
-import { api, clearAuth, getStoredUser, getToken, isDemoForced, probeBackend, storeAuth } from './api';
+import { api, ApiFailure, clearAuth, getStoredUser, getToken, isDemoForced, probeBackend, storeAuth } from './api';
+import { DEFAULT_WORKSPACE_CONFIG, type WorkspaceConfig } from './workspaceConfig';
 
 export type AiStatus = 'queued' | 'running' | 'failed' | 'waiting_review' | 'completed' | 'cancelled' | 'stale' | 'rejected' | 'blocked';
 export type AiScenario = 'NORMAL' | 'DELAYED_RESULT' | 'DUPLICATE_RESULT' | 'CANCELLED' | 'RETRY_OLD_REPLY' | 'ACCESS_REMOVED' | 'CONTEXT_REMOVED' | 'FAILED';
@@ -197,7 +199,7 @@ export type BranchRevision = {
   kind: 'import' | 'edit' | 'branch' | 'restore' | 'merge' | 'ai_accept' | 'ai_undo' | 'resolution';
 };
 
-const STORAGE_KEY = 'samhita_state_v3';
+const STORAGE_KEY = 'samhita_state_v4';
 const SESSION_KEY = 'samhita_session_v1';
 
 const nowStr = () =>
@@ -215,6 +217,48 @@ export function hashText(s: string): string {
 }
 
 const clone = <T,>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
+
+function mergeWorkspaceConfig(raw: Partial<WorkspaceConfig> | null | undefined): WorkspaceConfig {
+  if (!raw || typeof raw !== 'object' || !raw.features) return DEFAULT_WORKSPACE_CONFIG;
+  return {
+    workspace_name: raw.workspace_name || DEFAULT_WORKSPACE_CONFIG.workspace_name,
+    welcome_note: raw.welcome_note || '',
+    features: { ...DEFAULT_WORKSPACE_CONFIG.features, ...raw.features },
+    custom_features: Array.isArray(raw.custom_features) ? raw.custom_features : [],
+    feature_catalog: Array.isArray(raw.feature_catalog) && raw.feature_catalog.length ? raw.feature_catalog : DEFAULT_WORKSPACE_CONFIG.feature_catalog,
+  };
+}
+
+/** Build a workspace User from a backend login/me payload, keeping local demo fields where useful. */
+function backendToUser(raw: unknown, fallback?: User | null): User | null {
+  const r = (raw || {}) as Record<string, unknown>;
+  if (!r.id && !r.email) return fallback || null;
+  const email = String(r.email || fallback?.email || '').toLowerCase();
+  const base = fallback || USERS.find((x) => x.id === r.id || x.email.toLowerCase() === email) || null;
+  const name = String(r.name || base?.name || email || r.username || 'Workspace user');
+  const parts = name.trim().split(/\s+/);
+  const rawMatters = Array.isArray(r.matters) ? r.matters : null;
+  const matters = rawMatters
+    ? rawMatters.map((m) => (typeof m === 'string' ? m : String((m as { id?: string })?.id || ''))).filter(Boolean)
+    : base?.matters || [];
+  return {
+    id: String(r.id || base?.id || `u-${email}`),
+    name,
+    first: parts[0] || name,
+    email,
+    role: ((r.role || base?.role || 'editor') as Role),
+    firm_id: String(r.firm_id || base?.firm_id || ''),
+    firm: base?.firm || '',
+    title: String(base?.title || r.designation || r.role || 'Member'),
+    matters,
+    username: String(r.username || base?.username || email.split('@')[0]),
+    password: base?.password || '',
+    designation: String(r.designation || base?.designation || ''),
+    accessLevel: ((r.access_level || base?.accessLevel || 'standard') as AccessLevel),
+    powers: base?.powers || 'Workspace access',
+    isAdmin: Boolean(r.is_admin || base?.isAdmin),
+  };
+}
 
 function initialState(): State {
   const rev1: BranchRevision = {
@@ -286,7 +330,11 @@ type Ctx = {
   state: State;
   users: User[];
   matters: Matter[];
-  login: (userId: string) => Promise<{ ok: boolean; error?: string }>;
+  workspaceConfig: WorkspaceConfig;
+  refreshWorkspace: () => Promise<void>;
+  setWorkspaceConfig: React.Dispatch<React.SetStateAction<WorkspaceConfig>>;
+  login: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
+  adminLogin: (identifier: string, password: string) => Promise<{ ok: boolean; error?: string }>;
   logout: () => void;
   resetDemo: () => void;
   canSeeMatter: (matterId: string) => boolean;
@@ -326,6 +374,9 @@ type Ctx = {
   importReplacement: (matterId: string, name: string, kind: 'docx' | 'pdf', blocks: Block[], sourceId?: string) => SeedFile;
   archiveFile: (fileId: string) => void;
   ensureDocBranch: (docId: string) => void;
+  // assistant / automation helpers
+  createDocument: (opts: { title: string; matterId: string; content?: string }) => string | null;
+  appendTextToDoc: (docId: string, text: string) => boolean;
   // after access removal hook
   afterRevoke?: (userId: string, matterId: string) => void;
   setAfterRevoke: (fn: ((userId: string, matterId: string) => void) | undefined) => void;
@@ -346,6 +397,8 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
   const [backendOnline, setBackendOnline] = useState(false);
   const [demoMode, setDemoMode] = useState(true);
   const [toasts, setToasts] = useState<Toast[]>([]);
+  const [workspaceConfig, setWorkspaceConfig] = useState<WorkspaceConfig>(DEFAULT_WORKSPACE_CONFIG);
+  const [extraUsers, setExtraUsers] = useState<User[]>([]);
   const stateRef = useRef(state);
   stateRef.current = state;
   const userRef = useRef<User | null>(user);
@@ -353,18 +406,46 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
   const afterRevokeRef = useRef<((userId: string, matterId: string) => void) | undefined>(undefined);
   const timers = useRef<Record<string, ReturnType<typeof setTimeout>[]>>({});
 
+  const refreshWorkspace = useCallback(async () => {
+    try {
+      const res = await api<Partial<WorkspaceConfig>>('/workspace/config', { timeoutMs: 3000, silent: true });
+      setWorkspaceConfig(mergeWorkspaceConfig(res));
+    } catch {
+      /* keep current/default configuration when offline or demo-forced */
+    }
+  }, []);
+
   // Load persisted state + session + probe backend on mount
   useEffect(() => {
     const s = loadState();
     setState(s);
     stateRef.current = s;
+    void refreshWorkspace();
     try {
       const sess = localStorage.getItem(SESSION_KEY);
       if (sess) {
         const parsed = JSON.parse(sess) as { userId: string; token?: string; user?: unknown };
-        const u = USERS.find((x) => x.id === parsed.userId) || null;
-        if (u) setUser(u);
-        if (parsed.token && !parsed.token.startsWith('demo-')) storeAuth(parsed.token, parsed.user || u);
+        const stored = parsed.user && typeof parsed.user === 'object' ? (parsed.user as User) : null;
+        const local = USERS.find((x) => x.id === parsed.userId) || stored;
+        const u = local || null;
+        if (u) {
+          setUser(u);
+          if (!USERS.some((x) => x.id === u.id)) setExtraUsers([u]);
+        }
+        if (parsed.token && !parsed.token.startsWith('demo-')) {
+          storeAuth(parsed.token, parsed.user || u);
+          void api<{ user?: unknown; workspace?: Partial<WorkspaceConfig> }>('/auth/me', { timeoutMs: 3000, silent: true })
+            .then((me) => {
+              if (me?.workspace) setWorkspaceConfig(mergeWorkspaceConfig(me.workspace));
+              const mu = backendToUser(me?.user, u);
+              if (mu) {
+                setUser(mu);
+                if (!USERS.some((x) => x.id === mu.id)) setExtraUsers((prev) => [...prev.filter((x) => x.id !== mu.id), mu]);
+                localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: mu.id, token: parsed.token, user: mu }));
+              }
+            })
+            .catch(() => { /* keep cached session */ });
+        }
       }
     } catch {
       /* ignore */
@@ -372,9 +453,10 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     probeBackend().then((ok) => {
       setBackendOnline(ok);
       setDemoMode(!ok || isDemoForced());
+      if (ok) void refreshWorkspace();
       setReady(true);
     });
-  }, []);
+  }, [refreshWorkspace]);
 
   // Cross-tab sync for demo mode: Maya's removal in one tab reaches Nisha's open tab (and reconnecting offline edit).
   useEffect(() => {
@@ -419,33 +501,154 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const dismissToast = useCallback((id: string) => setToasts((prev) => prev.filter((x) => x.id !== id)), []);
 
-  const login = useCallback(async (userId: string): Promise<{ ok: boolean; error?: string }> => {
-    const u = USERS.find((x) => x.id === userId);
-    if (!u) return { ok: false, error: 'Unknown account' };
-    let token = `demo-${u.id}`;
-    // Try backend auth when reachable; fall back to demo session when not.
+  const login = useCallback(async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    const id = (identifier || '').trim().toLowerCase();
+    if (!id || !password) return { ok: false, error: 'Enter your username and password.' };
+    const local = USERS.find((x) => x.username.toLowerCase() === id || x.email.toLowerCase() === id)
+      || extraUsers.find((x) => x.username.toLowerCase() === id || x.email.toLowerCase() === id)
+      || null;
+
+    const storeSessionUser = (finalUser: User, token: string) => {
+      storeAuth(token, finalUser);
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: finalUser.id, token, user: finalUser }));
+      if (!USERS.some((x) => x.id === finalUser.id)) {
+        setExtraUsers((prev) => [...prev.filter((x) => x.id !== finalUser.id), finalUser]);
+      }
+      setUser(finalUser);
+    };
+
+    if (local) {
+      if (local.password !== password) {
+        // A password may have been changed in the Admin panel while this demo account stayed cached locally.
+        if (!isDemoForced()) {
+          try {
+            const res = await api<{ access_token?: string; token?: string; user?: unknown }>('/auth/login', {
+              body: { email: local.username || local.email, password },
+              timeoutMs: 3000,
+              silent: true,
+            });
+            const token = (res?.access_token || res?.token) as string | undefined;
+            if (token) {
+              let merged = backendToUser(res.user, local) as User;
+              let workspace: Partial<WorkspaceConfig> | undefined;
+              try {
+                const me = await api<{ user?: unknown; workspace?: Partial<WorkspaceConfig> }>('/auth/me', { timeoutMs: 3000, silent: true });
+                merged = (backendToUser(me.user, merged) || merged) as User;
+                workspace = me.workspace;
+              } catch { /* ignore */ }
+              if (workspace) setWorkspaceConfig(mergeWorkspaceConfig(workspace));
+              setBackendOnline(true);
+              setDemoMode(false);
+              storeSessionUser(merged, token);
+              void refreshWorkspace();
+              return { ok: true };
+            }
+          } catch {
+            /* fall through to the local-password error */
+          }
+        }
+        return { ok: false, error: 'Incorrect password for this account. Check the demo credential directory below.' };
+      }
+      let finalUser: User = local;
+      let token = `demo-${local.id}`;
+      // Optionally obtain a real backend JWT when the seeded backend is reachable.
+      if (!isDemoForced()) {
+        try {
+          const res = await api<{ access_token?: string; token?: string; user?: unknown }>('/auth/login', {
+            body: { email: local.username || local.email, password: DEMO_PASSWORD },
+            timeoutMs: 3000,
+            silent: true,
+          });
+          const got = (res?.access_token || res?.token) as string | undefined;
+          if (got) {
+            token = got;
+            finalUser = (backendToUser(res.user, local) || local) as User;
+            let workspace: Partial<WorkspaceConfig> | undefined;
+            try {
+              const me = await api<{ user?: unknown; workspace?: Partial<WorkspaceConfig> }>('/auth/me', { timeoutMs: 3000, silent: true });
+              finalUser = (backendToUser(me.user, finalUser) || finalUser) as User;
+              workspace = me.workspace;
+            } catch { /* ignore */ }
+            if (workspace) setWorkspaceConfig(mergeWorkspaceConfig(workspace));
+            setBackendOnline(true);
+            setDemoMode(false);
+          }
+        } catch {
+          // backend not up or seeded password differs → keep the local demo session
+        }
+      }
+      storeSessionUser(finalUser, token);
+      void refreshWorkspace();
+      return { ok: true };
+    }
+
+    // Unknown local handle: try the live backend (admin-created accounts live there).
     if (!isDemoForced()) {
       try {
-        const res = await api<{ access_token?: string; token?: string; user?: Partial<User> }>('/auth/login', {
-          body: { email: u.email, password: DEMO_PASSWORD },
-          timeoutMs: 3500,
+        const res = await api<{ access_token?: string; token?: string; user?: unknown }>('/auth/login', {
+          body: { email: id, password },
+          timeoutMs: 4000,
           silent: true,
         });
-        if (res && (res.access_token || res.token)) {
-          token = (res.access_token || res.token) as string;
-          storeAuth(token, res.user || u);
-          setBackendOnline(true);
-          setDemoMode(false);
+        const token = (res?.access_token || res?.token) as string | undefined;
+        if (token) {
+          let finalUser = backendToUser(res.user, null);
+          if (finalUser) {
+            try {
+              const me = await api<{ user?: unknown; workspace?: Partial<WorkspaceConfig> }>('/auth/me', { timeoutMs: 3000, silent: true });
+              finalUser = backendToUser(me.user, finalUser) || finalUser;
+              if (me.workspace) setWorkspaceConfig(mergeWorkspaceConfig(me.workspace));
+            } catch { /* ignore */ }
+            setBackendOnline(true);
+            setDemoMode(false);
+            storeSessionUser(finalUser, token);
+            void refreshWorkspace();
+            return { ok: true };
+          }
         }
-      } catch {
-        // backend not up → keep demo token
+      } catch (e) {
+        const msg = e instanceof ApiFailure && e.status !== 0 ? e.message : '';
+        if (msg) return { ok: false, error: msg };
       }
     }
-    storeAuth(token, u);
-    localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: u.id, token }));
-    setUser(u);
-    return { ok: true };
-  }, []);
+    return { ok: false, error: 'No employee account matches that username.' };
+  }, [extraUsers, refreshWorkspace]);
+
+  /** Dedicated administrator portal login — only a backend-verified is_admin account can succeed. */
+  const adminLogin = useCallback(async (identifier: string, password: string): Promise<{ ok: boolean; error?: string }> => {
+    const ident = (identifier || '').trim();
+    if (!ident || !password) return { ok: false, error: 'Enter your administrator username or email and password.' };
+    if (isDemoForced()) return { ok: false, error: 'The admin portal requires the live backend on localhost:8000.' };
+    try {
+      const res = await api<{ access_token?: string; token?: string; user?: unknown }>('/admin/auth/login', {
+        body: { identifier: ident, password },
+        timeoutMs: 6000,
+        silent: true,
+      });
+      const token = (res?.access_token || res?.token) as string | undefined;
+      let finalUser = backendToUser(res?.user, null);
+      if (!token || !finalUser || !finalUser.isAdmin) {
+        return { ok: false, error: 'Invalid administrator credentials.' };
+      }
+      try {
+        const me = await api<{ user?: unknown; workspace?: Partial<WorkspaceConfig> }>('/auth/me', { timeoutMs: 3000, silent: true });
+        finalUser = backendToUser(me.user, finalUser) || finalUser;
+        if (me.workspace) setWorkspaceConfig(mergeWorkspaceConfig(me.workspace));
+      } catch { /* the admin token is valid; /auth/me is only profile enrichment */ }
+      const verified = finalUser;
+      storeAuth(token, verified);
+      localStorage.setItem(SESSION_KEY, JSON.stringify({ userId: verified.id, token, user: verified }));
+      setExtraUsers((prev) => [...prev.filter((x) => x.id !== verified.id), verified]);
+      setBackendOnline(true);
+      setDemoMode(false);
+      setUser(verified);
+      void refreshWorkspace();
+      return { ok: true };
+    } catch (e) {
+      const msg = e instanceof ApiFailure && e.status !== 0 ? e.message : '';
+      return { ok: false, error: msg || 'Invalid administrator credentials.' };
+    }
+  }, [refreshWorkspace]);
 
   const logout = useCallback(() => {
     localStorage.removeItem(SESSION_KEY);
@@ -466,6 +669,7 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     (matterId: string, userId?: string) => {
       const uid = userId ?? userRef.current?.id;
       if (!uid) return false;
+      if (userRef.current?.isAdmin && (!userId || userId === userRef.current.id)) return true;
       return stateRef.current.team.some((m) => m.matter_id === matterId && m.user_id === uid && m.status === 'Active');
     },
     [],
@@ -477,6 +681,7 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     (matterId: string, userId?: string): Role | null => {
       const uid = userId ?? userRef.current?.id;
       if (!uid) return null;
+      if (userRef.current?.isAdmin && (!userId || userId === userRef.current.id)) return 'partner';
       const m = stateRef.current.team.find((x) => x.matter_id === matterId && x.user_id === uid && x.status === 'Active');
       return m ? m.role : null;
     },
@@ -486,6 +691,7 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
   const myMatters = useCallback(() => {
     const uid = userRef.current?.id;
     if (!uid) return [];
+    if (userRef.current?.isAdmin) return MATTERS;
     return MATTERS.filter((m) => stateRef.current.team.some((t) => t.matter_id === m.id && t.user_id === uid && t.status === 'Active'));
   }, []);
 
@@ -501,6 +707,7 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
       action,
       detail,
       kind,
+      matterId,
     };
     setState((prev) => {
       const next = { ...prev, activity: [item, ...prev.activity] };
@@ -910,7 +1117,16 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
             schedule(id, () => {
               const r = stateRef.current.ai.find((x) => x.id === id);
               if (!r) return;
-              removeMemberRef.current?.(r.matterId, r.requesterId);
+              // Scenario simulates a partner revoking the requester's access while the request waits.
+              // apply the removal directly: removeMember() refuses self-removal and non-partner actors.
+              updateState((prev) => ({
+                ...prev,
+                team: prev.team.map((t) => (t.matter_id === r.matterId && t.user_id === r.requesterId ? { ...t, status: 'Removed' as const } : t)),
+              }));
+              const m = MATTERS.find((x) => x.id === r.matterId);
+              logActivity(r.matterId, 'Access removed', `${USERS.find((u) => u.id === r.requesterId)?.name || r.requesterId} removed from ${m?.name || r.matterId}. Open tabs and reconnects now receive a denial.`, 'access');
+              const cb = afterRevokeRef.current;
+              if (cb) cb(r.requesterId, r.matterId);
             }, 600);
             schedule(id, () => deliverReply(id, 100, text), 1500);
             break;
@@ -1192,15 +1408,132 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     updateState((prev) => (prev.branches.some((b) => b.doc_id === docId) ? prev : { ...prev, branches: [...prev.branches, br], revisions: [...prev.revisions, rev] }));
   }, [updateState]);
 
+  const createDocument = useCallback((opts: { title: string; matterId: string; content?: string }): string | null => {
+    const actor = userRef.current;
+    const s = stateRef.current;
+    const matter = MATTERS.find((m) => m.id === opts.matterId);
+    if (!actor || !matter) return null;
+    const title = (opts.title || 'Untitled document').trim().slice(0, 140) || 'Untitled document';
+    const stamp = Date.now();
+    const docId = `doc-${stamp}-${Math.random().toString(36).slice(2, 6)}`;
+    const paragraphs = (opts.content || '').split(/\n\s*\n|\n/).map((p) => p.trim()).filter(Boolean);
+    const blocks: Block[] = [
+      { id: `b-${stamp}-title`, type: 'title', runs: [{ text: title }] },
+      ...(paragraphs.length ? paragraphs : ['Draft created in the Samhita workspace.']).map((text, i) => ({
+        id: `b-${stamp}-${i + 1}`, type: 'paragraph' as const, runs: [{ text }],
+      })),
+    ];
+    const file: SeedFile = {
+      id: docId,
+      matter_id: opts.matterId,
+      source_id: `SRC-DRAFT-${stamp}`,
+      rev: 1,
+      name: title,
+      filename: title.toLowerCase().replace(/[^a-z0-9]+/g, '_').slice(0, 60) + '.docx',
+      mime: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+      kind: 'docx',
+      status: 'Current',
+      issued: new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }),
+      size: `${Math.max(1, Math.round(JSON.stringify(blocks).length / 1024))} KB`,
+      folder: 'Drafts',
+      summary: 'Document created in the workspace by the Assistant.',
+      blocks: clone(blocks),
+    };
+    const branchId = `br-${docId}-main`;
+    const revId = `rev-${docId}-1`;
+    const branch: Branch = {
+      id: branchId, doc_id: docId, name: 'main', head_rev: 1, parent_rev: null,
+      author_id: actor.id, state: 'Draft', updated: nowStr(), note: 'Created in the workspace.',
+      head_id: revId,
+    };
+    const rev: BranchRevision = {
+      id: revId, branchId, docId, rev: 1, authorId: actor.id, note: 'Created in the workspace.',
+      parents: [], blocks: clone(blocks), created: stamp, kind: 'import',
+    };
+    updateState((prev) => {
+      const next: State = {
+        ...prev,
+        files: [...prev.files, file],
+        branches: [...prev.branches, branch],
+        revisions: [...prev.revisions, rev],
+        branchesVersion: (prev.branchesVersion || 1) + 1,
+      };
+      stateRef.current = next;
+      return next;
+    });
+    logActivity(opts.matterId, 'Document created', `${actor.name} created “${title}” in ${matter.name}.`, 'file', actor.id);
+    return docId;
+  }, [logActivity, updateState]);
+
+  const appendTextToDoc = useCallback((docId: string, text: string): boolean => {
+    const actor = userRef.current;
+    const s = stateRef.current;
+    const doc = s.files.find((f) => f.id === docId || f.name.toLowerCase() === docId.toLowerCase());
+    if (!actor || !doc) return false;
+    const branch = s.branches.find((b) => b.doc_id === doc.id) || s.branches.find((b) => b.id === `br-${doc.id}-main`);
+    const head = branch ? branchHead(branch.id) : undefined;
+    const baseBlocks = head?.blocks || doc.blocks || [];
+    const clean = text.trim();
+    if (!clean) return false;
+    const newBlocks: Block[] = [
+      ...clone(baseBlocks),
+      { id: `b-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`, type: 'paragraph', runs: [{ text: clean }] },
+    ];
+    const stamp = Date.now();
+    if (branch && head) {
+      const rev: BranchRevision = {
+        id: `rev-${branch.id}-${head.rev + 1}-${Math.random().toString(36).slice(2, 5)}`,
+        branchId: branch.id, docId: doc.id, rev: head.rev + 1, authorId: actor.id,
+        note: 'Text appended by the Assistant.', parents: [head.id], blocks: clone(newBlocks),
+        created: stamp, kind: 'edit',
+      };
+      updateState((prev) => {
+        const next: State = {
+          ...prev,
+          revisions: [...prev.revisions, rev],
+          branches: prev.branches.map((b) => b.id === branch.id
+            ? { ...b, head_rev: rev.rev, head_id: rev.id, updated: nowStr(), note: rev.note, state: 'Draft' }
+            : b),
+          files: prev.files.map((f) => f.id === doc.id ? { ...f, blocks: clone(newBlocks), rev: (f.rev || 1) + 1 } : f),
+          branchesVersion: (prev.branchesVersion || 1) + 1,
+        };
+        stateRef.current = next;
+        return next;
+      });
+    } else {
+      const branchId = `br-${doc.id}-main`;
+      const revId = `rev-${doc.id}-1`;
+      const newBranch: Branch = { id: branchId, doc_id: doc.id, name: 'main', head_rev: 1, parent_rev: null, author_id: actor.id, state: 'Draft', updated: nowStr(), note: 'Text appended by the Assistant.', head_id: revId };
+      const rev: BranchRevision = { id: revId, branchId, docId: doc.id, rev: 1, authorId: actor.id, note: newBranch.note, parents: [], blocks: clone(newBlocks), created: stamp, kind: 'edit' };
+      updateState((prev) => {
+        const next: State = {
+          ...prev,
+          files: prev.files.map((f) => f.id === doc.id ? { ...f, blocks: clone(newBlocks), rev: (f.rev || 1) + 1 } : f),
+          branches: [...prev.branches, newBranch],
+          revisions: [...prev.revisions, rev],
+          branchesVersion: (prev.branchesVersion || 1) + 1,
+        };
+        stateRef.current = next;
+        return next;
+      });
+    }
+    logActivity(doc.matter_id, 'Document edited', `${actor.name} appended a paragraph to “${doc.name}”.`, 'edit', actor.id);
+    return true;
+  }, [branchHead, logActivity, updateState]);
+
   const value: Ctx = {
     ready,
     backendOnline,
     demoMode,
     user,
     state,
-    users: USERS,
+    users: [...USERS.filter((u) => !extraUsers.some((e) => e.id === u.id)), ...extraUsers],
     matters: MATTERS,
+    workspaceConfig,
+    refreshWorkspace,
+    setWorkspaceConfig,
     login,
+    adminLogin,
     logout,
     resetDemo,
     canSeeMatter,
@@ -1235,6 +1568,8 @@ export function SamhitaProvider({ children }: { children: React.ReactNode }) {
     importReplacement,
     archiveFile,
     ensureDocBranch,
+    createDocument,
+    appendTextToDoc,
     setAfterRevoke: (fn) => {
       afterRevokeRef.current = fn;
     },

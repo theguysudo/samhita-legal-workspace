@@ -15,8 +15,22 @@ _TMP = Path(tempfile.mkdtemp(prefix="vaidh_test_"))
 os.environ["VAIDH_DB_PATH"] = str(_TMP / "test.db")
 os.environ["VAIDH_STORAGE_DIR"] = str(_TMP / "storage")
 os.environ["DEMO_PASSWORD"] = "samhita-demo"
+os.environ["ADMIN_PASSWORD"] = "Admin-Test@2027"
 os.environ["JWT_SECRET"] = "test-only-jwt-secret-0123456789abcdefghijklmnop"
 os.environ["INVITATION_TTL_HOURS"] = "24"
+# Keep tests offline/deterministic even when a developer's backend/.env has real AI keys:
+# config._load_dotenv uses setdefault, so explicitly blank keys win over the local .env file.
+os.environ["AI_ALLOWED_SERVICES"] = "demo,nvidia,groq"
+os.environ["GROQ_API_KEY"] = ""
+os.environ["NVIDIA_API_KEY"] = ""
+os.environ["WRITING_PROVIDER"] = "groq"
+os.environ["EXA_API_KEY"] = ""
+os.environ["EXA_ENABLED"] = "0"
+os.environ["BREVO_API_KEY"] = ""
+os.environ["RESEND_API_KEY"] = ""
+os.environ["EMAIL_FROM"] = ""
+os.environ["EMAIL_ENABLED"] = "0"
+os.environ["PUBLIC_BASE_URL"] = "http://localhost:3000"
 
 from fastapi.testclient import TestClient  # noqa: E402
 

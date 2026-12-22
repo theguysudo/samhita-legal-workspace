@@ -1,4 +1,5 @@
 export type Role = 'partner' | 'editor' | 'invited_reviewer';
+export type AccessLevel = 'full' | 'executive' | 'standard' | 'basic' | 'reviewer';
 
 export type User = {
   id: string;
@@ -10,6 +11,18 @@ export type User = {
   firm: string;
   title: string;
   matters: string[];
+  /** Unique sign-in handle for this employee. */
+  username: string;
+  /** Unique demo password for this employee (local prototype only). */
+  password: string;
+  /** Human-readable designation shown on the account. */
+  designation: string;
+  /** Coarse access tier that decides what the account can do in the workspace. */
+  accessLevel: AccessLevel;
+  /** Short description of what this account is allowed to do. */
+  powers: string;
+  /** Workspace administrator: can manage users, API services and workspace features. */
+  isAdmin?: boolean;
 };
 
 export type Matter = {
@@ -29,9 +42,19 @@ export type Matter = {
   restricted?: boolean;
 };
 
-export type BlockType = 'title' | 'heading' | 'paragraph' | 'bullet' | 'numbered';
+export type BlockType = 'title' | 'heading' | 'paragraph' | 'bullet' | 'numbered' | 'quote';
 
-export type Run = { text: string; bold?: boolean; italic?: boolean };
+export type Run = {
+  text: string;
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  strike?: boolean;
+  highlight?: boolean;
+  sup?: boolean;
+  sub?: boolean;
+  color?: string;
+};
 export type Block = { id: string; type: BlockType; runs: Run[] };
 
 export type SeedFile = {
@@ -123,6 +146,7 @@ export type ActivityItem = {
   action: string;
   detail: string;
   kind: 'edit' | 'comment' | 'review' | 'merge' | 'access' | 'ai' | 'file';
+  matterId?: string;
 };
 
 export type TeamMember = {
@@ -157,11 +181,13 @@ export type ArchiveItem = {
 export const DEMO_PASSWORD = 'samhita-demo';
 
 export const USERS: User[] = [
-  { id: 'A-PARTNER', name: 'Maya Sen', first: 'Maya', email: 'maya@mehtarao.example', role: 'partner', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Senior Partner', matters: ['A-ACQ-001', 'A-RESTRICTED-002'] },
-  { id: 'A-EDITOR-1', name: 'Arjun Rao', first: 'Arjun', email: 'arjun@mehtarao.example', role: 'editor', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Lawyer', matters: ['A-ACQ-001', 'A-RESTRICTED-002'] },
-  { id: 'A-EDITOR-2', name: 'Nisha Verma', first: 'Nisha', email: 'nisha@mehtarao.example', role: 'editor', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Lawyer', matters: ['A-ACQ-001'] },
-  { id: 'A-REVIEWER', name: 'Kabir Das', first: 'Kabir', email: 'kabir@reviewer.example', role: 'invited_reviewer', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Invited Reviewer', matters: ['A-ACQ-001'] },
-  { id: 'B-MEMBER', name: 'Leena Shah', first: 'Leena', email: 'leena@iyermenon.example', role: 'partner', firm_id: 'FIRM-B', firm: 'Iyer & Menon Associates', title: 'Senior Partner', matters: ['B-MATTER-001'] },
+  { id: 'A-PARTNER', name: 'Maya Sen', first: 'Maya', email: 'maya@mehtarao.example', role: 'partner', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Senior Partner', matters: ['A-ACQ-001', 'A-RESTRICTED-002'], username: 'maya.sen', password: 'Maya@2027', designation: 'Senior Partner', accessLevel: 'full', powers: 'Full access · edit · approve · merge · manage team' },
+  { id: 'A-EDITOR-1', name: 'Arjun Rao', first: 'Arjun', email: 'arjun@mehtarao.example', role: 'editor', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Higher Executive', matters: ['A-ACQ-001', 'A-RESTRICTED-002'], username: 'arjun.rao', password: 'Arjun@2027', designation: 'Higher Executive', accessLevel: 'executive', powers: 'Edit · branch · comment · request review · AI rewrite' },
+  { id: 'A-EDITOR-2', name: 'Nisha Verma', first: 'Nisha', email: 'nisha@mehtarao.example', role: 'editor', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Executive', matters: ['A-ACQ-001'], username: 'nisha.verma', password: 'Nisha@2027', designation: 'Executive', accessLevel: 'standard', powers: 'Edit · branch · comment on Sahyadri acquisition only' },
+  { id: 'A-REVIEWER', name: 'Kabir Das', first: 'Kabir', email: 'kabir@reviewer.example', role: 'invited_reviewer', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Invited Reviewer', matters: ['A-ACQ-001'], username: 'kabir.das', password: 'Kabir@2027', designation: 'Invited Reviewer', accessLevel: 'reviewer', powers: 'View · comment · resolve — cannot edit or approve' },
+  { id: 'A-CLERK', name: 'Rohan Iyer', first: 'Rohan', email: 'rohan@mehtarao.example', role: 'invited_reviewer', firm_id: 'FIRM-A', firm: 'Mehta & Rao Legal', title: 'Basic Clerk', matters: ['A-ACQ-001'], username: 'rohan.iyer', password: 'Rohan@2027', designation: 'Basic Clerk', accessLevel: 'basic', powers: 'Basic access · view files · read updates · add comments' },
+  { id: 'B-MEMBER', name: 'Leena Shah', first: 'Leena', email: 'leena@iyermenon.example', role: 'partner', firm_id: 'FIRM-B', firm: 'Iyer & Menon Associates', title: 'Senior Partner', matters: ['B-MATTER-001'], username: 'leena.shah', password: 'Leena@2027', designation: 'Senior Partner', accessLevel: 'full', powers: 'Full access · Malabar supplier matter only' },
+  { id: 'B-EXEC', name: 'Priya Menon', first: 'Priya', email: 'priya@iyermenon.example', role: 'editor', firm_id: 'FIRM-B', firm: 'Iyer & Menon Associates', title: 'Higher Executive', matters: ['B-MATTER-001'], username: 'priya.menon', password: 'Priya@2027', designation: 'Higher Executive', accessLevel: 'executive', powers: 'Edit · branch · comment on the Malabar matter' },
 ];
 
 export const MATTERS: Matter[] = [
@@ -185,6 +211,9 @@ export const blockToHtml = (bl: Block): string => {
   let html = bl.runs
     .map((r) => {
       let t = esc(r.text);
+      if (r.highlight) t = `<mark>${t}</mark>`;
+      if (r.underline) t = `<u>${t}</u>`;
+      if (r.strike) t = `<s>${t}</s>`;
       if (r.italic) t = `<em>${t}</em>`;
       if (r.bold) t = `<strong>${t}</strong>`;
       return t;
@@ -192,6 +221,7 @@ export const blockToHtml = (bl: Block): string => {
     .join('');
   if (bl.type === 'bullet') html = `•&nbsp;&nbsp;${html}`;
   if (bl.type === 'numbered') html = `1.&nbsp;&nbsp;${html}`;
+  if (bl.type === 'quote') html = `<blockquote>${html}</blockquote>`;
   return html;
 };
 
@@ -201,28 +231,50 @@ export const htmlToRuns = (html: string): Run[] => {
     .replace(/<br\s*\/?>/gi, ' ')
     .replace(/^(\s|&nbsp;|•|\d+\.)+/u, (m) => {
       // drop list markers we render ourselves
-      return /^\s*(&nbsp;| )*\s*(•|\d+\.)/u.test(m) ? '' : m;
+      return /^\s*(&nbsp;|\u00a0)*\s*(•|\d+\.)/u.test(m) ? '' : m;
     });
   const div = typeof document !== 'undefined' ? document.createElement('div') : null;
   const out: Run[] = [];
-  const walk = (node: Node, bold: boolean, italic: boolean) => {
+  type RunStyle = { bold: boolean; italic: boolean; underline: boolean; strike: boolean; highlight: boolean; sup: boolean; sub: boolean; color?: string };
+  const walk = (node: Node, style: RunStyle) => {
     if (node.nodeType === 3) {
-      const t = (node.textContent || '').replace(/ /g, ' ');
-      if (t) out.push({ text: t, bold: bold || undefined, italic: italic || undefined });
+      const t = (node.textContent || '').replace(/\u00a0/g, ' ');
+      if (t) {
+        const run: Run = { text: t };
+        if (style.bold) run.bold = true;
+        if (style.italic) run.italic = true;
+        if (style.underline) run.underline = true;
+        if (style.strike) run.strike = true;
+        if (style.highlight) run.highlight = true;
+        if (style.sup) run.sup = true;
+        if (style.sub) run.sub = true;
+        if (style.color) run.color = style.color;
+        out.push(run);
+      }
       return;
     }
     if (node.nodeType !== 1) return;
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
-    const nb = bold || tag === 'b' || tag === 'strong';
-    const ni = italic || tag === 'i' || tag === 'em';
-    el.childNodes.forEach((c) => walk(c, nb, ni));
+    const css = (el.style.cssText || '').toLowerCase();
+    const colorMatch = css.match(/(?:^|;)\s*color\s*:\s*([^;]+)/);
+    const next: RunStyle = {
+      bold: style.bold || tag === 'b' || tag === 'strong' || /font-weight\s*:\s*(bold|[6-9]00)/.test(css),
+      italic: style.italic || tag === 'i' || tag === 'em',
+      underline: style.underline || tag === 'u' || tag === 'ins' || /text-decoration[^;]*underline/.test(css),
+      strike: style.strike || tag === 's' || tag === 'strike' || tag === 'del' || /line-through/.test(css),
+      highlight: style.highlight || tag === 'mark' || /background-color/.test(css),
+      sup: style.sup || tag === 'sup',
+      sub: style.sub || tag === 'sub',
+      color: (colorMatch && colorMatch[1].trim()) || (tag === 'font' ? el.getAttribute('color') || undefined : undefined) || style.color,
+    };
+    el.childNodes.forEach((c) => walk(c, next));
   };
   if (div) {
     div.innerHTML = cleaned;
-    div.childNodes.forEach((c) => walk(c, false, false));
+    div.childNodes.forEach((c) => walk(c, { bold: false, italic: false, underline: false, strike: false, highlight: false, sup: false, sub: false }));
   } else {
-    out.push({ text: cleaned.replace(/<[^>]+>/g, ''), });
+    out.push({ text: cleaned.replace(/<[^>]+>/g, '') });
   }
   return out.length ? out : [{ text: '' }];
 };
@@ -396,16 +448,18 @@ export const SEED_TEAM: TeamMember[] = [
   { user_id: 'A-EDITOR-1', matter_id: 'A-ACQ-001', role: 'editor', status: 'Active', added: '14 June 2027' },
   { user_id: 'A-EDITOR-2', matter_id: 'A-ACQ-001', role: 'editor', status: 'Active', added: '14 June 2027' },
   { user_id: 'A-REVIEWER', matter_id: 'A-ACQ-001', role: 'invited_reviewer', status: 'Active', added: '17 June 2027', invited_by: 'A-PARTNER' },
+  { user_id: 'A-CLERK', matter_id: 'A-ACQ-001', role: 'invited_reviewer', status: 'Active', added: '18 June 2027', invited_by: 'A-PARTNER' },
   { user_id: 'A-PARTNER', matter_id: 'A-RESTRICTED-002', role: 'partner', status: 'Active', added: '20 June 2027' },
   { user_id: 'A-EDITOR-1', matter_id: 'A-RESTRICTED-002', role: 'editor', status: 'Active', added: '20 June 2027' },
   { user_id: 'B-MEMBER', matter_id: 'B-MATTER-001', role: 'partner', status: 'Active', added: '20 June 2027' },
+  { user_id: 'B-EXEC', matter_id: 'B-MATTER-001', role: 'editor', status: 'Active', added: '20 June 2027' },
 ];
 
 export const SEED_ACTIVITY: ActivityItem[] = [
-  { id: 'act-1', at: '19 June, 11:40', actor: 'Kabir Das', actor_id: 'A-REVIEWER', action: 'Comment added', detail: 'Clause 2 — liability amount conflicts with commercial terms.', kind: 'comment' },
-  { id: 'act-2', at: '19 June, 15:05', actor: 'Arjun Rao', actor_id: 'A-EDITOR-1', action: 'Comment added', detail: 'Clause 1 — effective date reference to V1.', kind: 'comment' },
-  { id: 'act-3', at: '20 June, 09:15', actor: 'Maya Sen', actor_id: 'A-PARTNER', action: 'Comment resolved', detail: 'Clause 3 — confidentiality three-year term retained.', kind: 'comment' },
-  { id: 'act-4', at: '21 June, 10:10', actor: 'Arjun Rao', actor_id: 'A-EDITOR-1', action: 'File uploaded', detail: 'Sahyadri agreement — later draft (07_acquisition_agreement_v2.docx).', kind: 'file' },
+  { id: 'act-1', at: '19 June, 11:40', actor: 'Kabir Das', actor_id: 'A-REVIEWER', action: 'Comment added', detail: 'Clause 2 — liability amount conflicts with commercial terms.', kind: 'comment', matterId: 'A-ACQ-001' },
+  { id: 'act-2', at: '19 June, 15:05', actor: 'Arjun Rao', actor_id: 'A-EDITOR-1', action: 'Comment added', detail: 'Clause 1 — effective date reference to V1.', kind: 'comment', matterId: 'A-ACQ-001' },
+  { id: 'act-3', at: '20 June, 09:15', actor: 'Maya Sen', actor_id: 'A-PARTNER', action: 'Comment resolved', detail: 'Clause 3 — confidentiality three-year term retained.', kind: 'comment', matterId: 'A-ACQ-001' },
+  { id: 'act-4', at: '21 June, 10:10', actor: 'Arjun Rao', actor_id: 'A-EDITOR-1', action: 'File uploaded', detail: 'Sahyadri agreement — later draft (07_acquisition_agreement_v2.docx).', kind: 'file', matterId: 'A-ACQ-001' },
 ];
 
 export const ROLE_MATRIX: { capability: string; partner: boolean; editor: boolean; invited_reviewer: boolean }[] = [
@@ -474,12 +528,12 @@ export const AI_SCENARIOS = [
 export type AiScenario = (typeof AI_SCENARIOS)[number]['id'];
 
 export const ARCHIVE_ITEMS: ArchiveItem[] = [
-  { id: 'arc-01', title: 'The Quiet Title', hindi: 'निहित स्वामित्व', repo: 'Report · MR-1998', tag: 'Property', year: '1998', color: 'cobalt', caption: 'Adverse possession, paper titles and the long memory of land records. A fictional study for advocates.', abstract: 'A fictional survey of how Indian courts weigh possession against registered title, drawn from imagined Bombay and Deccan case files between 1947 and 1997. It tracks the moment a revenue entry stops describing the field and starts describing a story.', pages: 148, curator: 'M. Sen', timeline: [{ year: '1963', event: 'First reading', note: 'Circulated in a Bombay chambers seminar.' }, { year: '1978', event: 'Reprinted', note: 'New preface on revenue records.' }, { year: '1998', event: 'Archive edition', note: 'Placed in the Samhita reference shelf.' }], ink: 'Title is a rumour the state agrees to remember. The record book is only where it writes the rumour down.', related: ['arc-02', 'arc-05'], accent: '#F4EFE5', motif: 'arch' },
-  { id: 'arc-02', title: 'Margin Notes on Consent', hindi: 'सहमति पर हाशिये', repo: 'Report · MR-2004', tag: 'Contract', year: '2004', color: 'paper', caption: 'Free consent, fine print and the architecture of a signature. Fictional reflections on contract law.', abstract: 'A fictional collection of marginalia on standard-form contracts and the fiction of bargaining parity. Each chapter begins with a real-seeming but invented clause and ends with a dissent.', pages: 112, curator: 'A. Rao', timeline: [{ year: '2001', event: 'Working notes', note: 'Assembled from seminar handouts.' }, { year: '2004', event: 'First edition', note: 'Printed in a run of 300 copies.' }, { year: '2019', event: 'Digitised', note: 'OCR review by the Samhita desk.' }], ink: 'Consent is not a signature. It is the argument you were never invited to have.', related: ['arc-03', 'arc-06'], accent: '#1F3FC4', motif: 'grid' },
-  { id: 'arc-03', title: 'The Missing Clause', hindi: 'अनुपस्थित धारा', repo: 'Report · MR-2011', tag: 'Drafting', year: '2011', color: 'ink', caption: 'On silences in agreements — and why a missing term is never zero. A fictional drafting reader.', abstract: 'A fictional reader on omission as a drafting choice. It treats a blank in a contract as evidence rather than absence, and argues that the omitted notice period is the loudest clause in the room.', pages: 96, curator: 'K. Das', timeline: [{ year: '2009', event: 'Lecture series', note: 'Three talks at a fictional drafting clinic.' }, { year: '2011', event: 'Published', note: 'With an appendix on gap-filling.' }, { year: '2024', event: 'Reissue', note: 'Added note on AI-assisted drafting.' }], ink: 'What the page leaves out is still on the table. Silence in a draft is a position, not a gap.', related: ['arc-02', 'arc-04'], accent: '#F4EFE5', motif: 'spine' },
-  { id: 'arc-04', title: 'Ledger & Liability', hindi: 'बही और दायित्व', repo: 'Statute Reader · SR-2016', tag: 'Limits', year: '2016', color: 'seal', caption: 'Caps, floors and the arithmetic of indemnity. A fictional annotated reader.', abstract: 'A fictional annotated reader tracing how liability caps are argued, negotiated and breached. Includes imagined schedules of amounts and the negotiating minutes behind each figure.', pages: 204, curator: 'N. Verma', timeline: [{ year: '2013', event: 'Casebook', note: 'First assembly of fictional cap disputes.' }, { year: '2016', event: 'Annotated', note: 'Added schedules and marginal questions.' }, { year: '2021', event: 'Second impression', note: 'Corrected a typographical figure.' }], ink: 'A cap is a promise about the future written by someone who hopes never to test it.', related: ['arc-01', 'arc-07'], accent: '#F4EFE5', motif: 'tide' },
-  { id: 'arc-05', title: 'Notice, In Writing', hindi: 'सूचना, लिखित में', repo: 'Statute Reader · SR-2019', tag: 'Procedure', year: '2019', color: 'ochre', caption: 'Thirty days, fifteen days, or never — the fiction of the clear notice period.', abstract: 'A fictional study of notice clauses. Reads notice as a clock the parties build together, and shows how a missing clock turns every termination into a dispute about intent.', pages: 132, curator: 'M. Sen', timeline: [{ year: '2018', event: 'Seminar paper', note: 'Presented as a fictional clinic memo.' }, { year: '2019', event: 'Published', note: 'First archive edition.' }], ink: 'Notice is courtesy with a calendar attached. Remove the calendar and courtesy becomes litigation.', related: ['arc-03', 'arc-04'], accent: '#F4EFE5', motif: 'sun' },
-  { id: 'arc-06', title: 'The Arbitrator’s Desk', hindi: 'मध्यस्थ की मेज़', repo: 'Report · MR-2021', tag: 'Arbitration', year: '2021', color: 'moss', caption: 'What sits on the desk during a domestic commercial arbitration. A fictional field guide.', abstract: 'A fictional field guide to the objects of an arbitration: the cause list, the folder of correspondence, the clock on the wall. Written as a series of desk inventories across invented hearings.', pages: 176, curator: 'L. Shah', timeline: [{ year: '2020', event: 'Field notes', note: 'Collected as a fictional exercise.' }, { year: '2021', event: 'First edition', note: 'Released with the second shelf.' }], ink: 'Procedure is what we do while waiting for someone to be reasonable.', related: ['arc-01', 'arc-08'], accent: '#F4EFE5', motif: 'wave' },
-  { id: 'arc-07', title: 'Confidences Kept', hindi: 'गोपनीयता', repo: 'Statute Reader · SR-2022', tag: 'Privilege', year: '2022', color: 'paper', caption: 'Privilege, secrecy and what a lawyer may not repeat. A fictional reader.', abstract: 'A fictional reader on legal professional privilege and the keeping of client confidences. Its final chapter is a list of questions a junior should never be asked to answer at a party.', pages: 88, curator: 'K. Das', timeline: [{ year: '2022', event: 'Published', note: 'Archive first edition.' }, { year: '2025', event: 'Annotated', note: 'Notes on cross-firm access.' }], ink: 'A secret kept badly is not a secret. It is a delay.', related: ['arc-04', 'arc-06'], accent: '#1F3FC4', motif: 'lotus' },
-  { id: 'arc-08', title: 'Where the Record Ends', hindi: 'जहाँ अभिलेख समाप्त होता है', repo: 'Report · MR-2025', tag: 'Archive', year: '2025', color: 'cobalt', caption: 'On missing files, older versions and the ethics of the empty shelf. A fictional meditation.', abstract: 'A fictional meditation on the archive itself: what a firm keeps, what it loses, and what it owes the clients whose papers have gone. Written as the catalogue of a shelf that is not all there.', pages: 64, curator: 'A. Rao', timeline: [{ year: '2023', event: 'Begin', note: 'Started as an internal memo.' }, { year: '2025', event: 'Published', note: 'Current archive edition.' }], ink: 'The record is never complete. It is only honest, or it is not a record.', related: ['arc-05', 'arc-03'], accent: '#F4EFE5', motif: 'wave' },
+  { id: 'arc-01', title: 'The Quiet Title', hindi: 'निहित स्वामित्व', repo: 'Report · MR-1998', tag: 'Property', year: '1998', color: 'cobalt', caption: 'Adverse possession, paper titles and the long memory of land records. A fictional study for advocates.', abstract: 'A fictional survey of how Indian courts weigh possession against registered title, drawn from imagined Bombay and Deccan case files between 1947 and 1997. It tracks the moment a revenue entry stops describing the field and starts describing a story.', pages: 148, curator: 'M. Sen', timeline: [{ year: '1963', event: 'First reading', note: 'Circulated in a Bombay chambers seminar.' }, { year: '1978', event: 'Reprinted', note: 'New preface on revenue records.' }, { year: '1998', event: 'Archive edition', note: 'Placed in the Samhita reference shelf.' }], ink: 'Title is a rumour the state agrees to remember. The record book is only where it writes the rumour down.', related: ['arc-02', 'arc-05'], accent: '#efefef', motif: 'arch' },
+  { id: 'arc-02', title: 'Margin Notes on Consent', hindi: 'सहमति पर हाशिये', repo: 'Report · MR-2004', tag: 'Contract', year: '2004', color: 'paper', caption: 'Free consent, fine print and the architecture of a signature. Fictional reflections on contract law.', abstract: 'A fictional collection of marginalia on standard-form contracts and the fiction of bargaining parity. Each chapter begins with a real-seeming but invented clause and ends with a dissent.', pages: 112, curator: 'A. Rao', timeline: [{ year: '2001', event: 'Working notes', note: 'Assembled from seminar handouts.' }, { year: '2004', event: 'First edition', note: 'Printed in a run of 300 copies.' }, { year: '2019', event: 'Digitised', note: 'OCR review by the Samhita desk.' }], ink: 'Consent is not a signature. It is the argument you were never invited to have.', related: ['arc-03', 'arc-06'], accent: '#8a8a8a', motif: 'grid' },
+  { id: 'arc-03', title: 'The Missing Clause', hindi: 'अनुपस्थित धारा', repo: 'Report · MR-2011', tag: 'Drafting', year: '2011', color: 'ink', caption: 'On silences in agreements — and why a missing term is never zero. A fictional drafting reader.', abstract: 'A fictional reader on omission as a drafting choice. It treats a blank in a contract as evidence rather than absence, and argues that the omitted notice period is the loudest clause in the room.', pages: 96, curator: 'K. Das', timeline: [{ year: '2009', event: 'Lecture series', note: 'Three talks at a fictional drafting clinic.' }, { year: '2011', event: 'Published', note: 'With an appendix on gap-filling.' }, { year: '2024', event: 'Reissue', note: 'Added note on AI-assisted drafting.' }], ink: 'What the page leaves out is still on the table. Silence in a draft is a position, not a gap.', related: ['arc-02', 'arc-04'], accent: '#efefef', motif: 'spine' },
+  { id: 'arc-04', title: 'Ledger & Liability', hindi: 'बही और दायित्व', repo: 'Statute Reader · SR-2016', tag: 'Limits', year: '2016', color: 'seal', caption: 'Caps, floors and the arithmetic of indemnity. A fictional annotated reader.', abstract: 'A fictional annotated reader tracing how liability caps are argued, negotiated and breached. Includes imagined schedules of amounts and the negotiating minutes behind each figure.', pages: 204, curator: 'N. Verma', timeline: [{ year: '2013', event: 'Casebook', note: 'First assembly of fictional cap disputes.' }, { year: '2016', event: 'Annotated', note: 'Added schedules and marginal questions.' }, { year: '2021', event: 'Second impression', note: 'Corrected a typographical figure.' }], ink: 'A cap is a promise about the future written by someone who hopes never to test it.', related: ['arc-01', 'arc-07'], accent: '#efefef', motif: 'tide' },
+  { id: 'arc-05', title: 'Notice, In Writing', hindi: 'सूचना, लिखित में', repo: 'Statute Reader · SR-2019', tag: 'Procedure', year: '2019', color: 'ochre', caption: 'Thirty days, fifteen days, or never — the fiction of the clear notice period.', abstract: 'A fictional study of notice clauses. Reads notice as a clock the parties build together, and shows how a missing clock turns every termination into a dispute about intent.', pages: 132, curator: 'M. Sen', timeline: [{ year: '2018', event: 'Seminar paper', note: 'Presented as a fictional clinic memo.' }, { year: '2019', event: 'Published', note: 'First archive edition.' }], ink: 'Notice is courtesy with a calendar attached. Remove the calendar and courtesy becomes litigation.', related: ['arc-03', 'arc-04'], accent: '#efefef', motif: 'sun' },
+  { id: 'arc-06', title: 'The Arbitrator’s Desk', hindi: 'मध्यस्थ की मेज़', repo: 'Report · MR-2021', tag: 'Arbitration', year: '2021', color: 'moss', caption: 'What sits on the desk during a domestic commercial arbitration. A fictional field guide.', abstract: 'A fictional field guide to the objects of an arbitration: the cause list, the folder of correspondence, the clock on the wall. Written as a series of desk inventories across invented hearings.', pages: 176, curator: 'L. Shah', timeline: [{ year: '2020', event: 'Field notes', note: 'Collected as a fictional exercise.' }, { year: '2021', event: 'First edition', note: 'Released with the second shelf.' }], ink: 'Procedure is what we do while waiting for someone to be reasonable.', related: ['arc-01', 'arc-08'], accent: '#efefef', motif: 'wave' },
+  { id: 'arc-07', title: 'Confidences Kept', hindi: 'गोपनीयता', repo: 'Statute Reader · SR-2022', tag: 'Privilege', year: '2022', color: 'paper', caption: 'Privilege, secrecy and what a lawyer may not repeat. A fictional reader.', abstract: 'A fictional reader on legal professional privilege and the keeping of client confidences. Its final chapter is a list of questions a junior should never be asked to answer at a party.', pages: 88, curator: 'K. Das', timeline: [{ year: '2022', event: 'Published', note: 'Archive first edition.' }, { year: '2025', event: 'Annotated', note: 'Notes on cross-firm access.' }], ink: 'A secret kept badly is not a secret. It is a delay.', related: ['arc-04', 'arc-06'], accent: '#8a8a8a', motif: 'lotus' },
+  { id: 'arc-08', title: 'Where the Record Ends', hindi: 'जहाँ अभिलेख समाप्त होता है', repo: 'Report · MR-2025', tag: 'Archive', year: '2025', color: 'cobalt', caption: 'On missing files, older versions and the ethics of the empty shelf. A fictional meditation.', abstract: 'A fictional meditation on the archive itself: what a firm keeps, what it loses, and what it owes the clients whose papers have gone. Written as the catalogue of a shelf that is not all there.', pages: 64, curator: 'A. Rao', timeline: [{ year: '2023', event: 'Begin', note: 'Started as an internal memo.' }, { year: '2025', event: 'Published', note: 'Current archive edition.' }], ink: 'The record is never complete. It is only honest, or it is not a record.', related: ['arc-05', 'arc-03'], accent: '#efefef', motif: 'wave' },
 ];

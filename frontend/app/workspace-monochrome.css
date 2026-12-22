@@ -1,0 +1,712 @@
+/* ==========================================================================
+   Samhita workspace — solid black & white, transparent liquid glass
+   Imported last in app/layout.tsx (after globals.css) so workspace overrides
+   win without editing globals.css or touching landing / documentation styles.
+   Scope: .lg-shell workspace routes, admin, mobile, auth, and /archive.
+
+   The workspace components and legacy glass stylesheet were authored as a
+   dark monochrome theme. We render them on pure white paper by inverting the
+   shell at the root (invert + grayscale), hiding the WebGL gradient field and
+   every CSS gradient, and turning every glass surface into a clear, low-alpha
+   frost with a crisp black rim. Images are counter-inverted so they stay
+   positive grayscale; emblems invert to black ink.
+   ========================================================================== */
+
+/* 1. Kill the WebGL gradient field, tint layers and paper patterns. */
+.lg-shell .gradient-canvas,
+.lg-shell .lg-tint,
+.lg-shell .paper-grain,
+.lg-shell .halftone,
+.lg-shell .halftone-soft,
+.archive-page .gradient-canvas,
+.archive-page .archive-glass-tint,
+.archive-page .paper-grain {
+  display: none !important;
+}
+
+/* 2. No gradients anywhere in the workspace — every fill is a solid tone. */
+.lg-shell.lg-shell,
+.lg-shell.lg-shell *,
+.lg-shell.lg-shell *::before,
+.lg-shell.lg-shell *::after,
+.mobile-root.lg-shell,
+.mobile-root.lg-shell *,
+.mobile-root.lg-shell *::before,
+.mobile-root.lg-shell *::after,
+.archive-page.archive-page,
+.archive-page.archive-page *,
+.archive-page.archive-page *::before,
+.archive-page.archive-page *::after {
+  background-image: none !important;
+}
+
+/* 3. Solid white paper, black ink: invert the legacy dark theme at the shell.
+      The shell is a viewport-height scroller so fixed overlays (dialogs,
+      bottom sheets, notices) remain anchored to the viewport despite the
+      filtered containing block. */
+.lg-shell,
+.archive-page {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: #000000 !important;
+  filter: invert(1) grayscale(1);
+  -webkit-font-smoothing: antialiased;
+  color-scheme: dark; /* inverted on screen -> light native controls */
+}
+
+.mobile-root,
+.lg-shell.mobile-root {
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  overflow-x: hidden;
+  background-color: #000000 !important;
+  filter: invert(1) grayscale(1);
+  color-scheme: dark;
+}
+
+/* Fixed overlays (dialogs, sheets, bottom nav) must stay pinned to the
+   viewport. The filtered root is therefore the fixed containing block, while
+   actual document scrolling happens in an inner, non-transformed wrapper. */
+.lg-shell:has(> div.relative.z-10) {
+  overflow: hidden;
+}
+.lg-shell:has(> div.relative.z-10) > div.relative.z-10 {
+  height: 100%;
+  min-height: 0 !important;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+.lg-shell.mobile-root:has(> main) {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.lg-shell.mobile-root:has(> main) > header {
+  flex: 0 0 auto;
+}
+.lg-shell.mobile-root:has(> main) > main {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  -webkit-overflow-scrolling: touch;
+}
+@media (min-width: 1024px) {
+  .lg-shell .app1-sidebar {
+    position: sticky !important;
+    top: 0;
+    align-self: flex-start;
+    height: 100vh;
+    height: 100dvh;
+  }
+}
+/* The /app shell wraps its sidebar layout in a flex row; switch it to block so
+   the sidebar wrapper grows with the document and sticky positioning has room
+   to pin the sidebar. */
+.lg-shell:has([data-slot="sidebar-wrapper"]) > div.relative.z-10 {
+  display: block !important;
+}
+
+.lg-shell *,
+.lg-shell *::before,
+.lg-shell *::after,
+.mobile-root *,
+.mobile-root *::before,
+.mobile-root *::after,
+.archive-page *,
+.archive-page *::before,
+.archive-page *::after {
+  box-shadow: none !important;
+  text-shadow: none !important;
+}
+
+/* 4. Neutral token guard — every legacy colour token stays pure gray. */
+.lg-shell,
+.mobile-root,
+.archive-page {
+  --cobalt: #f2f2f2;
+  --cobalt-deep: #ffffff;
+  --cobalt-bright: #d9d9d9;
+  --cobalt-wash: rgba(255, 255, 255, 0.10);
+  --mustard: #d6d6d6;
+  --seal: #b0b0b0;
+  --moss: #e6e6e6;
+  --ochre: #d0d0d0;
+  accent-color: #8a8a8a;
+  caret-color: #f2f2f2;
+  scrollbar-color: rgba(255, 255, 255, 0.28) transparent;
+}
+
+.lg-shell input,
+.lg-shell textarea,
+.lg-shell select,
+.lg-shell button,
+.lg-shell progress,
+.mobile-root input,
+.mobile-root textarea,
+.mobile-root select,
+.mobile-root button,
+.archive-page input,
+.archive-page textarea,
+.archive-page select,
+.archive-page button {
+  accent-color: #8a8a8a;
+}
+
+.lg-shell input[type="color"],
+.mobile-root input[type="color"] {
+  filter: grayscale(1) contrast(1.05);
+}
+
+.lg-shell input:-webkit-autofill,
+.mobile-root input:-webkit-autofill {
+  -webkit-text-fill-color: #f2f2f2;
+  box-shadow: 0 0 0 1000px #101010 inset;
+  transition: background-color 9999s ease-out;
+}
+
+/* 5. Images stay positive grayscale; emblems invert to black ink. */
+.lg-shell img,
+.mobile-root img,
+.archive-page img {
+  filter: invert(1) grayscale(1) contrast(1.04) !important;
+}
+
+.lg-shell img[src*="samhita-emblem"],
+.mobile-root img[src*="samhita-emblem"],
+.archive-page img[src*="samhita-emblem"] {
+  filter: grayscale(1) contrast(1.10) !important;
+}
+
+.lg-shell canvas,
+.mobile-root canvas,
+.archive-page canvas {
+  filter: grayscale(1) !important;
+}
+
+.lg-shell ::selection,
+.mobile-root ::selection,
+.archive-page ::selection {
+  background: rgba(255, 255, 255, 0.34);
+}
+
+.lg-shell :focus-visible,
+.mobile-root :focus-visible,
+.archive-page :focus-visible {
+  outline: 2px solid rgba(255, 255, 255, 0.72);
+  outline-offset: 2px;
+}
+
+/* 6. Clear transparent glass panels over the solid white paper.
+      Pre-invert values: the shell is black; a 2-5% white wash composites to
+      a very pale sheet that inverts to near-white frosted glass, while the
+      26% white rim inverts to a crisp black hairline. */
+.lg-shell .card,
+.lg-shell .lg-panel,
+.lg-shell [data-slot="card"],
+.lg-shell .app1-card,
+.lg-shell .lg-panel-soft {
+  background-color: rgba(255, 255, 255, 0.015) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  border-radius: 16px;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.lg-shell .card:hover,
+.lg-shell .lg-panel:hover,
+.lg-shell [data-slot="card"]:hover,
+.lg-shell .app1-card:hover,
+.lg-shell .lg-panel-hover:hover {
+  background-color: rgba(255, 255, 255, 0.04) !important;
+  border-color: rgba(255, 255, 255, 0.94) !important;
+}
+
+.lg-shell .card::before,
+.lg-shell .lg-panel::before,
+.lg-shell [data-slot="card"]::before,
+.lg-shell .app1-card::before,
+.lg-shell .lg-admin-bar::before {
+  display: none !important;
+}
+
+/* Transparent chrome: black hairline edges, frosted clear fill. */
+.lg-shell > aside,
+.lg-shell .app1-sidebar {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-right: 1px solid rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+}
+
+.lg-shell > div > header,
+.lg-shell .app1-topbar {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(20px) !important;
+  -webkit-backdrop-filter: blur(20px) !important;
+}
+
+.lg-shell .lg-admin-shell,
+.lg-shell.lg-admin-shell {
+  background-color: #000000 !important;
+}
+
+.lg-shell .lg-admin-bar {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+
+.lg-shell .lg-glass-badge {
+  background-color: rgba(255, 255, 255, 0.02) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+.lg-shell .lg-hero-title {
+  background: none !important;
+  -webkit-background-clip: border-box !important;
+  background-clip: border-box !important;
+  color: var(--ink) !important;
+}
+
+.lg-shell .lg-shine::after {
+  display: none !important;
+}
+
+/* 7. Controls — solid fills, thin ink borders, clear glass. */
+.lg-shell .btn {
+  background-color: rgba(255, 255, 255, 0.02) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  color: var(--ink) !important;
+  backdrop-filter: blur(14px) !important;
+  -webkit-backdrop-filter: blur(14px) !important;
+}
+
+.lg-shell .btn:hover:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.07) !important;
+  border-color: rgba(255, 255, 255, 0.96) !important;
+}
+
+.lg-shell .btn:active:not(:disabled) {
+  background-color: rgba(255, 255, 255, 0.16) !important;
+}
+
+.lg-shell .btn-primary {
+  background-color: #f2f2f2 !important;
+  border-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+}
+
+.lg-shell .btn-primary:hover:not(:disabled) {
+  background-color: #ffffff !important;
+  border-color: #ffffff !important;
+  filter: none;
+}
+
+.lg-shell .btn-dark {
+  background-color: #d4d4d4 !important;
+  border-color: #d4d4d4 !important;
+  color: #0a0a0a !important;
+}
+
+.lg-shell .btn-dark:hover:not(:disabled) {
+  background-color: #e4e4e4 !important;
+  filter: none;
+}
+
+.lg-shell .input,
+.lg-shell textarea.input,
+.lg-shell select {
+  background-color: rgba(255, 255, 255, 0.018) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  color: var(--ink) !important;
+  backdrop-filter: blur(12px) !important;
+  -webkit-backdrop-filter: blur(12px) !important;
+}
+
+.lg-shell .input::placeholder,
+.lg-shell textarea.input::placeholder {
+  color: var(--ink-ghost) !important;
+}
+
+.lg-shell .input:focus,
+.lg-shell textarea.input:focus {
+  border-color: rgba(255, 255, 255, 0.62) !important;
+  outline: 2px solid rgba(255, 255, 255, 0.34);
+  outline-offset: 1px;
+}
+
+.lg-shell .chip {
+  background-color: rgba(255, 255, 255, 0.02) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  color: var(--ink) !important;
+  backdrop-filter: blur(10px) !important;
+  -webkit-backdrop-filter: blur(10px) !important;
+}
+
+.lg-shell .chip-neutral,
+.lg-shell .chip-cobalt,
+.lg-shell .chip-seal,
+.lg-shell .chip-moss,
+.lg-shell .chip-ochre {
+  background-color: rgba(255, 255, 255, 0.02) !important;
+  border-color: rgba(255, 255, 255, 0.80) !important;
+  color: var(--ink) !important;
+}
+
+.lg-shell .chip-dark {
+  background-color: #e2e2e2 !important;
+  border-color: #e2e2e2 !important;
+  color: #0a0a0a !important;
+}
+
+.lg-shell .rule-label::after {
+  background: none !important;
+  border-top: 1px solid rgba(255, 255, 255, 0.24);
+}
+
+.lg-shell .bg-ink {
+  background-color: #161616 !important;
+}
+
+.lg-shell .bg-paper,
+.lg-shell .bg-paper-soft,
+.lg-shell .bg-paper-deep,
+.lg-shell .bg-paper-dark,
+.lg-shell .app1-inset,
+.lg-shell [data-slot="sidebar-inset"] {
+  background-color: transparent !important;
+}
+
+/* Overlays / popovers / native shadcn surfaces. */
+.lg-shell .fixed .bg-popover,
+.lg-shell .app1-topbar .bg-popover {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+
+.lg-shell .app1-topbar .bg-card {
+  background-color: #eaeaea !important;
+}
+
+.lg-shell .app1-card .bg-background,
+.lg-shell .fixed .bg-background {
+  background-color: #efefef !important;
+}
+
+.lg-shell .app1-card .bg-primary,
+.lg-shell .app1-sidebar .bg-primary,
+.lg-shell .app1-topbar .bg-primary,
+.lg-shell .fixed .bg-primary {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+}
+
+.lg-shell .app1-inset .bg-secondary,
+.lg-shell .app1-card .bg-secondary,
+.lg-shell .app1-card .bg-muted,
+.lg-shell .app1-sidebar .bg-muted,
+.lg-shell .app1-topbar .bg-secondary,
+.lg-shell .app1-sidebar .bg-accent,
+.lg-shell .app1-topbar .bg-accent,
+.lg-shell .fixed .bg-accent,
+.lg-shell .app1-topbar .hover\:bg-accent:hover,
+.lg-shell .app1-sidebar .hover\:bg-accent:hover {
+  background-color: rgba(255, 255, 255, 0.06) !important;
+}
+
+/* 8. Docs / Sheets chrome — same clear glass, no gradients. */
+.lg-shell .docs-root {
+  background-color: #000000 !important;
+}
+
+.lg-shell .docs-topbar,
+.lg-shell .sheet-topbar,
+.lg-shell .docs-toolbar,
+.lg-shell .sheet-toolbar,
+.lg-shell .sheet-formula-row,
+.lg-shell .docs-context-bar,
+.lg-shell .sheet-tabs,
+.lg-shell .sheet-head-row {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+.lg-shell .docs-outline,
+.lg-shell .docs-panel,
+.lg-shell .docs-assistant-card,
+.lg-shell .as-side {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+/* 9. Reduced-transparency fallback: keep the clear fill but drop blur. */
+@media (prefers-reduced-transparency: reduce) {
+  .lg-shell .card,
+  .lg-shell .lg-panel,
+  .lg-shell .lg-panel-soft,
+  .lg-shell .lg-glass-badge,
+  .lg-shell [data-slot="card"],
+  .lg-shell .app1-card,
+  .lg-shell .app1-sidebar,
+  .lg-shell .app1-topbar,
+  .lg-shell .lg-admin-bar,
+  .lg-shell .btn,
+  .lg-shell .input,
+  .lg-shell textarea.input,
+  .lg-shell .chip,
+  .lg-shell > aside,
+  .lg-shell > div > header,
+  .lg-shell .docs-topbar,
+  .lg-shell .sheet-topbar,
+  .lg-shell .docs-toolbar,
+  .lg-shell .sheet-toolbar,
+  .lg-shell .docs-installment-card {
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+  }
+}
+
+/* 10. Archive (/archive) — flatten remaining decorative gradients. */
+html .archive-page .cv-plate,
+html .archive-page .cv-plate::after,
+html .archive-page .poster-card,
+html .archive-page .archive-search-wrap label,
+html .archive-page .archive-glass-tint {
+  background: none !important;
+}
+
+html .archive-page .cv-plate {
+  background-color: #2a2a2a !important;
+}
+
+html .archive-page .archive-page {
+  background-color: #000000 !important;
+}
+
+html .archive-page .archive-top {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-color: rgba(255, 255, 255, 0.76) !important;
+  backdrop-filter: blur(16px) !important;
+  -webkit-backdrop-filter: blur(16px) !important;
+}
+
+html .archive-page .source-pill,
+html .archive-page .bw-pill,
+html .archive-page .archive-search-wrap label,
+html .archive-page .archive-results,
+html .archive-page .archive-library-menu {
+  background-color: rgba(255, 255, 255, 0.015) !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+}
+
+html .archive-page .source-pill.is-active,
+html .archive-page .bw-pill.is-active {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+  border-color: #f2f2f2 !important;
+}
+
+html .archive-page .archive-retry {
+  color: #e2e2e2 !important;
+}
+html .archive-page .archive-retry:hover {
+  color: #ffffff !important;
+}
+
+html .archive-page .live-spinner {
+  border-top-color: #e2e2e2 !important;
+}
+
+html .archive-page .am-emblem {
+  filter: grayscale(1) contrast(1.10) !important;
+}
+
+/* 11. Solid ink panels: legacy dark contrast cards become solid black panels
+       with white type on the white paper (the landing page's black/white
+       contrast), instead of grey washes. */
+.lg-shell .bg-ink,
+.lg-shell.mobile-root .bg-ink {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+  border-color: rgba(10, 10, 10, 0.35) !important;
+}
+
+.lg-shell .bg-ink .text-paper-soft,
+.lg-shell .bg-ink .text-paper,
+.lg-shell .bg-ink [class*="text-paper"],
+.lg-shell .bg-ink .text-white,
+.lg-shell .bg-ink [class*="text-white/"] {
+  color: #0a0a0a !important;
+}
+.lg-shell .bg-ink [class~="text-white/[0.05]"] {
+  color: rgba(10, 10, 10, 0.06) !important;
+}
+.lg-shell .bg-ink [class*="border-ink"] {
+  border-color: rgba(10, 10, 10, 0.26) !important;
+}
+
+/* Nested controls inside black panels invert locally: solid white button /
+   outlined chip on black, instead of dark-on-dark. */
+.lg-shell .bg-ink .btn,
+.lg-shell .bg-ink .btn-primary,
+.lg-shell .bg-ink .btn-dark {
+  background-color: #0a0a0a !important;
+  color: #f2f2f2 !important;
+  border-color: #f2f2f2 !important;
+}
+.lg-shell .bg-ink .btn:hover:not(:disabled) {
+  background-color: #000000 !important;
+  border-color: #ffffff !important;
+}
+.lg-shell .bg-ink .chip {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+  border-color: rgba(10, 10, 10, 0.30) !important;
+}
+.lg-shell .bg-ink .input,
+.lg-shell .bg-ink textarea.input {
+  background-color: #0a0a0a !important;
+  color: #f2f2f2 !important;
+  border-color: rgba(10, 10, 10, 0.35) !important;
+}
+.lg-shell .bg-ink .card,
+.lg-shell .bg-ink .lg-panel,
+.lg-shell .bg-ink [data-slot="card"] {
+  background-color: rgba(10, 10, 10, 0.04) !important;
+  border-color: rgba(10, 10, 10, 0.35) !important;
+}
+
+/* 12. Docs page sheet: pure white paper with a black rule. */
+.lg-shell .docs-page-sheet {
+  background-color: #000000 !important;
+  color: #f1f1f1 !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+}
+.lg-shell .docs-page-sheet th,
+.lg-shell .docs-page-sheet pre,
+.lg-shell .docs-page-sheet blockquote,
+.lg-shell .docs-page-sheet .doc-page-break {
+  background-color: transparent !important;
+}
+.lg-shell .docs-page-sheet td,
+.lg-shell .docs-page-sheet th,
+.lg-shell .docs-page-sheet hr {
+  border-color: rgba(255, 255, 255, 0.55) !important;
+}
+.lg-shell .docs-page-sheet a {
+  color: #4a4a4a !important;
+}
+
+/* 13. Sheets grid: white cells, black grid rules, black active header. */
+.lg-shell .sheet-grid-wrap {
+  background-color: transparent !important;
+  border-color: rgba(255, 255, 255, 0.78) !important;
+}
+.lg-shell .sheet-scroll {
+  background-color: transparent !important;
+}
+.lg-shell .sheet-grid {
+  background-color: #000000 !important;
+  color: #f1f1f1 !important;
+}
+.lg-shell .sheet-head-row,
+.lg-shell .sheet-corner,
+.lg-shell .sheet-row-head,
+.lg-shell .sheet-cell,
+.lg-shell .sheet-cell-editor {
+  background-color: #000000 !important;
+  color: #f1f1f1 !important;
+}
+.lg-shell .sheet-head-row,
+.lg-shell .sheet-corner,
+.lg-shell .sheet-col-head,
+.lg-shell .sheet-row-head,
+.lg-shell .sheet-cell {
+  border-color: rgba(255, 255, 255, 0.62) !important;
+}
+.lg-shell .sheet-corner::after {
+  border-bottom-color: rgba(255, 255, 255, 0.78) !important;
+}
+.lg-shell .sheet-col-head.is-active,
+.lg-shell .sheet-row-head.is-active {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+}
+.lg-shell .sheet-cell.is-find {
+  background-color: #e6e6e6 !important;
+  color: #0a0a0a !important;
+}
+.lg-shell .sheet-sel-box,
+.lg-shell .sheet-cell-editor {
+  border-color: #f2f2f2 !important;
+}
+.lg-shell .sheet-cell.in-range {
+  background-color: rgba(255, 255, 255, 0.12) !important;
+}
+
+/* 14. Mobile companion: clear white chrome, black active tab and ink hero. */
+.lg-shell.mobile-root .m-topbar {
+  background-color: rgba(255, 255, 255, 0.012) !important;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.78) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+.lg-shell.mobile-root .m-bottom-nav-inner {
+  background-color: rgba(255, 255, 255, 0.025) !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+  backdrop-filter: blur(18px) !important;
+  -webkit-backdrop-filter: blur(18px) !important;
+}
+.lg-shell.mobile-root .m-tab[aria-selected='true'] {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+}
+.lg-shell.mobile-root .m-tab-badge {
+  background-color: #f2f2f2 !important;
+  color: #0a0a0a !important;
+  border: 1px solid rgba(255, 255, 255, 0.78);
+}
+.lg-shell.mobile-root .m-sheet {
+  background-color: #000000 !important;
+  border: 1px solid rgba(255, 255, 255, 0.80) !important;
+}
+.lg-shell.mobile-root .m-sheet-grab {
+  background-color: rgba(255, 255, 255, 0.7) !important;
+}
+.lg-shell.mobile-root .m-sync-pill {
+  background-color: rgba(255, 255, 255, 0.02) !important;
+  border: 1px solid rgba(255, 255, 255, 0.78) !important;
+}
+.lg-shell.mobile-root .m-stack,
+.lg-shell.mobile-root .m-stack-card {
+  background-color: #000000 !important;
+  border-color: rgba(255, 255, 255, 0.72) !important;
+}
+.lg-shell.mobile-root .m-inline-edit {
+  background-color: #000000 !important;
+}
+
+/* Disabled controls stay black-and-white outlines rather than grey pills. */
+.lg-shell .btn:disabled,
+.lg-shell .btn-primary:disabled {
+  opacity: 1 !important;
+  background-color: transparent !important;
+  border: 1px dashed rgba(255, 255, 255, 0.60) !important;
+  color: var(--ink-soft) !important;
+}

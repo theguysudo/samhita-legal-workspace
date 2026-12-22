@@ -4,6 +4,7 @@ import React, { useEffect, useState } from 'react';
 import { Block, blockText, SeedFile } from '@/lib/demo';
 import { Icon } from './icons';
 import { Chip } from './Shell';
+import { monoColor } from '@/lib/utils';
 
 /** Renders a document the way the source file looks: DOCX pages on paper, PDFs as a typeset PDF page. */
 export function BlocksView({ blocks, highlightBlockId, highlightQuery, compact = false }: { blocks: Block[]; highlightBlockId?: string | null; highlightQuery?: string; compact?: boolean }) {
@@ -23,8 +24,14 @@ export function BlocksView({ blocks, highlightBlockId, highlightQuery, compact =
             {b.runs.map((r, ri) => {
               const inner = hl(r.text);
               let node: React.ReactNode = inner;
+              if (r.highlight) node = <mark className="rounded bg-ochre/25 px-0.5 text-ink">{node}</mark>;
+              if (r.underline) node = <u>{node}</u>;
+              if (r.strike) node = <s>{node}</s>;
               if (r.italic) node = <em>{node}</em>;
               if (r.bold) node = <strong className="font-semibold text-ink">{node}</strong>;
+              if (r.sup) node = <sup className="text-[0.75em]">{node}</sup>;
+              if (r.sub) node = <sub className="text-[0.75em]">{node}</sub>;
+              if (r.color) { const c = monoColor(r.color); if (c) node = <span style={{ color: c }}>{node}</span>; }
               return <React.Fragment key={ri}>{node}</React.Fragment>;
             })}
           </>
@@ -47,6 +54,10 @@ export function BlocksView({ blocks, highlightBlockId, highlightQuery, compact =
               <span className="min-w-0">{runs}</span>
             </div>
           );
+        if (b.type === 'quote')
+          return (
+            <blockquote key={b.id || i} className={`border-l-2 border-cobalt/50 pl-3 text-[13.5px] italic leading-relaxed text-ink-soft ${cls}`}>{runs}</blockquote>
+          );
         return <p key={b.id || i} className={`text-[13.5px] leading-relaxed text-ink-soft ${i === 0 ? 'mono text-[11px] uppercase tracking-[0.08em] text-ink-faint' : ''} ${cls}`}>{runs}</p>;
       })}
     </div>
@@ -68,8 +79,8 @@ export function SourceSheet({ file, blocks, highlightBlockId, highlightQuery, la
           {onClose && <button onClick={onClose} className="rounded p-1 hover:bg-ink/5" aria-label="Close preview"><Icon.X size={13} /></button>}
         </div>
       </div>
-      <div className={`max-h-[560px] overflow-y-auto thin-scroll p-4 ${isPdf ? 'bg-[#e9e3d5]' : 'bg-paper-deep/50'}`}>
-        <div className={`mx-auto max-w-[640px] ${isPdf ? 'border border-ink/10 bg-white px-8 py-9 shadow-[0_18px_40px_-24px_rgba(20,24,33,0.5)]' : 'doc-paper border border-ink/10 px-7 py-7 shadow-[0_18px_40px_-24px_rgba(20,24,33,0.4)]'}`}>
+      <div className={`max-h-[560px] overflow-y-auto thin-scroll p-4 ${isPdf ? 'bg-[#131313]' : 'bg-paper-deep/50'}`}>
+        <div className={`mx-auto max-w-[640px] ${isPdf ? 'border border-ink/10 bg-[#1a1a1a] px-8 py-9 shadow-[0_18px_40px_-24px_rgba(24, 24, 24, 0.5)]' : 'doc-paper border border-ink/10 px-7 py-7 shadow-[0_18px_40px_-24px_rgba(24, 24, 24, 0.4)]'}`}>
           {isPdf && (
             <div className="mb-5 flex items-center justify-between border-b hairline pb-2 text-[9.5px] uppercase tracking-[0.18em] text-ink-faint">
               <span>Exploration Lab · Source PDF</span>

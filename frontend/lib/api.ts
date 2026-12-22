@@ -109,9 +109,14 @@ export async function api<T = unknown>(path: string, opts: ReqOpts = {}): Promis
       data = text;
     }
     if (!res.ok) {
-      const d = (data || {}) as { detail?: string | { code?: string; message?: string }; code?: string; message?: string };
-      const detail = typeof d.detail === 'string' ? d.detail : d.detail?.message;
-      const code = (typeof d.detail === 'object' && d.detail?.code) || d.code || `HTTP_${res.status}`;
+      const d = (data || {}) as {
+        detail?: string | { code?: string; message?: string };
+        error?: { code?: string; message?: string };
+        code?: string;
+        message?: string;
+      };
+      const detail = typeof d.detail === 'string' ? d.detail : (d.detail?.message || d.error?.message);
+      const code = (typeof d.detail === 'object' && d.detail?.code) || d.error?.code || d.code || `HTTP_${res.status}`;
       throw new ApiFailure({ status: res.status, code, message: detail || d.message || 'Request failed.' });
     }
     return data as T;

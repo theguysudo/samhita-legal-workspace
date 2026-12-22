@@ -2,18 +2,48 @@ import type { Config } from 'tailwindcss';
 
 // Palette mirrors the Figma "Samhita Design System" (Foundations) tokens.
 const config: Config = {
+  darkMode: 'class',
   content: ['./app/**/*.{ts,tsx}', './components/**/*.{ts,tsx}', './lib/**/*.{ts,tsx}'],
   theme: {
     extend: {
       colors: {
-        paper: { DEFAULT: '#ece8e0', soft: '#f5f2eb', deep: '#e3ddd1', dark: '#d3cbbe' },
-        ink: { DEFAULT: '#141414', soft: '#3e3a34', muted: '#6e675c', faint: '#9a9387', wash: '#141414' },
-        cobalt: { DEFAULT: '#1f3fb0', deep: '#152c85', bright: '#2c50e0', wash: '#e7ebf8' },
-        mustard: '#c9a227',
-        seal: '#a63c24',
-        moss: '#2f7a58',
-        ochre: '#b07d18',
-        line: { DEFAULT: '#d3cbbe', strong: '#b9b0a0' },
+        // shadcn/ui semantic tokens (mapped to CSS variables in app/globals.css)
+        background: 'hsl(var(--background) / <alpha-value>)',
+        foreground: 'hsl(var(--foreground) / <alpha-value>)',
+        card: { DEFAULT: 'hsl(var(--card) / <alpha-value>)', foreground: 'hsl(var(--card-foreground) / <alpha-value>)' },
+        popover: { DEFAULT: 'hsl(var(--popover) / <alpha-value>)', foreground: 'hsl(var(--popover-foreground) / <alpha-value>)' },
+        primary: { DEFAULT: 'hsl(var(--primary) / <alpha-value>)', foreground: 'hsl(var(--primary-foreground) / <alpha-value>)' },
+        secondary: { DEFAULT: 'hsl(var(--secondary) / <alpha-value>)', foreground: 'hsl(var(--secondary-foreground) / <alpha-value>)' },
+        muted: { DEFAULT: 'hsl(var(--muted) / <alpha-value>)', foreground: 'hsl(var(--muted-foreground) / <alpha-value>)' },
+        accent: { DEFAULT: 'hsl(var(--accent) / <alpha-value>)', foreground: 'hsl(var(--accent-foreground) / <alpha-value>)' },
+        destructive: { DEFAULT: 'hsl(var(--destructive) / <alpha-value>)', foreground: 'hsl(var(--destructive-foreground) / <alpha-value>)' },
+        border: 'hsl(var(--border) / <alpha-value>)',
+        input: 'hsl(var(--input) / <alpha-value>)',
+        ring: 'hsl(var(--ring) / <alpha-value>)',
+        sidebar: {
+          DEFAULT: 'hsl(var(--sidebar) / <alpha-value>)',
+          foreground: 'hsl(var(--sidebar-foreground) / <alpha-value>)',
+          primary: 'hsl(var(--sidebar-primary) / <alpha-value>)',
+          'primary-foreground': 'hsl(var(--sidebar-primary-foreground) / <alpha-value>)',
+          accent: 'hsl(var(--sidebar-accent) / <alpha-value>)',
+          'accent-foreground': 'hsl(var(--sidebar-accent-foreground) / <alpha-value>)',
+          border: 'hsl(var(--sidebar-border) / <alpha-value>)',
+          ring: 'hsl(var(--sidebar-ring) / <alpha-value>)',
+        },
+        // Dark liquid-glass palette: paper = deep surfaces, ink = light type.
+        paper: { DEFAULT: '#090909', soft: '#131313', deep: '#1c1c1c', dark: '#272727' },
+        ink: { DEFAULT: '#f2f2f2', soft: '#c4c4c4', muted: '#9c9c9c', faint: '#8a8a8a', wash: '#ffffff' },
+        cobalt: { DEFAULT: '#f2f2f2', deep: '#ffffff', bright: '#d4d4d4', wash: '#2b2b2b' },
+        mustard: '#d6d6d6',
+        seal: '#b0b0b0',
+        moss: '#e6e6e6',
+        ochre: '#d0d0d0',
+        line: { DEFAULT: '#2a2a2a', strong: '#444444' },
+      },
+      borderRadius: {
+        lg: 'var(--radius)',
+        md: 'calc(var(--radius) - 2px)',
+        sm: 'calc(var(--radius) - 4px)',
       },
       fontFamily: {
         display: ['var(--font-display)', '"Newsreader"', '"Iowan Old Style"', 'Georgia', 'serif'],
@@ -22,9 +52,9 @@ const config: Config = {
         hindi: ['var(--font-hindi)', '"Noto Sans Devanagari"', '"Kohinoor Devanagari"', 'sans-serif'],
       },
       boxShadow: {
-        card: '0 1px 0 rgba(20,20,20,0.04), 0 18px 40px -26px rgba(20,20,20,0.35)',
-        lift: '0 2px 0 rgba(20,20,20,0.06), 0 28px 60px -28px rgba(31,63,176,0.45)',
-        seal: '0 0 0 3px rgba(166,60,36,0.16)',
+        card: '0 1px 0 rgba(255,255,255,0.05), 0 22px 48px -24px rgba(0,0,0,0.65)',
+        lift: '0 2px 0 rgba(255,255,255,0.06), 0 30px 64px -28px rgba(0,0,0,0.7)',
+        seal: '0 0 0 3px rgba(255,255,255,0.16)',
       },
     },
   },

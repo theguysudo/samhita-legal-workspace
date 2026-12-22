@@ -7,6 +7,7 @@ import { useSamhita, BranchRevision, MergePreview, MergeConflict, MergeResolutio
 import { MatterHeader, MatterShell } from '@/components/MatterTabs';
 import { Chip } from '@/components/Shell';
 import { Icon } from '@/components/icons';
+import { GitHubMergeDiff } from '@/components/GitHubMergeDiff';
 import { Block, Branch, USERS, blockText } from '@/lib/demo';
 import { applyResolutions as applyRes, combinedHash, threeWayMerge, MergeRow, Conflict, salientValue } from '@/lib/merge';
 
@@ -33,7 +34,7 @@ function BlocksMini({ blocks, tone }: { blocks?: Block[]; tone?: 'ours' | 'their
 
 
 // ---------- Figma-aligned presenters (frame "04a — Merge Studio · Conflict") ----------
-const TONE_HEX: Record<string, string> = { cobalt: '#1f3fb0', mustard: '#c9a227', seal: '#a63c24', ink: '#141414', moss: '#2f7a58' };
+const TONE_HEX: Record<string, string> = { cobalt: '#a4a4a4', mustard: '#c2c2c2', seal: '#a1a1a1', ink: '#f1f1f1', moss: '#bababa' };
 
 function SourceChip({ kind, name }: { kind: 'BASE' | 'OURS' | 'THEIRS'; name: string }) {
   const c = kind === 'BASE' ? TONE_HEX.ink : kind === 'OURS' ? TONE_HEX.mustard : TONE_HEX.cobalt;
@@ -51,9 +52,9 @@ function SourceChip({ kind, name }: { kind: 'BASE' | 'OURS' | 'THEIRS'; name: st
 function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combinedByBlock, baseLabel, oursLabel, theirsLabel }: { rows: MergeRow[]; baseRev: number | string; targetRev: number | string; sourceRev: number | string; conflicts: MergeConflict[]; combinedByBlock: Map<string, Block[]>; baseLabel: string; oursLabel: string; theirsLabel: string }) {
   // three lead cards (Starting draft · target draft · source draft) inside a stacked-layers stage
   const cards = [
-    { key: 'base', lead: '00', label: baseLabel, title: `Starting draft · v1`, sub: `shared base · r${baseRev}`, rows: (r: MergeRow) => r.base, color: '#3e3a34', bg: '#f5f2eb', tag: 'BASE', rot: -3.2, tx: 22, ty: 74, z: 10 },
-    { key: 'ours', lead: '01', label: oursLabel, title: `Target draft · r${targetRev}`, sub: `into branch · r${targetRev}`, rows: (r: MergeRow) => r.ours, color: '#c9a227', bg: '#f5f2eb', tag: 'OURS', rot: -0.6, tx: 0, ty: 58, z: 20 },
-    { key: 'theirs', lead: '03', label: theirsLabel, title: `Source draft · r${sourceRev}`, sub: `from branch · r${sourceRev}`, rows: (r: MergeRow) => r.theirs, color: '#1f3fb0', bg: '#f5f2eb', tag: 'THEIRS', rot: 2.2, tx: 0, ty: 44, z: 30 },
+    { key: 'base', lead: '00', label: baseLabel, title: `Starting draft · v1`, sub: `shared base · r${baseRev}`, rows: (r: MergeRow) => r.base, color: '#999999', bg: '#1b1b1b', tag: 'BASE', rot: -3.2, tx: 22, ty: 74, z: 10 },
+    { key: 'ours', lead: '01', label: oursLabel, title: `Target draft · r${targetRev}`, sub: `into branch · r${targetRev}`, rows: (r: MergeRow) => r.ours, color: '#c2c2c2', bg: '#1b1b1b', tag: 'OURS', rot: -0.6, tx: 0, ty: 58, z: 20 },
+    { key: 'theirs', lead: '03', label: theirsLabel, title: `Source draft · r${sourceRev}`, sub: `from branch · r${sourceRev}`, rows: (r: MergeRow) => r.theirs, color: '#a4a4a4', bg: '#1b1b1b', tag: 'THEIRS', rot: 2.2, tx: 0, ty: 44, z: 30 },
   ];
   const cardRefs = useRef<(HTMLDivElement | null)[]>([]);
   const dotsRef = useRef<(HTMLDivElement | null)[]>([]);
@@ -98,8 +99,8 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
   }, [hover]);
 
   return (
-    <div ref={rootRef} className="relative mt-4 h-[250px] overflow-hidden rounded-[14px] bg-[#f1ede4]" onMouseLeave={() => setHover(null)}>
-      <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(20,20,20,0.06) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
+    <div ref={rootRef} className="relative mt-4 h-[250px] overflow-hidden rounded-[14px] bg-[#131313]" onMouseLeave={() => setHover(null)}>
+      <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.07) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
       <div className="pointer-events-none absolute left-3 top-2.5 z-10">
         <div className="mono text-[8.5px] font-medium uppercase tracking-[0.1em] text-ink-soft">Stacked copies</div>
         <div className="mt-0.5 text-[10.5px] text-ink-faint">Each saved revision is its own layer on the desk. All three share the starting draft.</div>
@@ -118,13 +119,13 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
         <div
           key={c.key}
           ref={(el) => { cardRefs.current[i] = el; }}
-          className="stack-card absolute top-[62px] h-[142px] w-[192px] origin-bottom overflow-hidden rounded-[9px] border border-[#b9b0a0] bg-paper-soft shadow-[0_16px_26px_-18px_rgba(20,20,20,0.55)]"
+          className="stack-card absolute top-[62px] h-[142px] w-[192px] origin-bottom overflow-hidden rounded-[9px] border border-white/15 bg-paper-soft shadow-[0_16px_26px_-18px_rgba(0, 0, 0, 0.7)]"
           style={{ left: 18 + i * 202, zIndex: 10 + i * 10, transform: `rotate(${c.rot}deg) translateY(${i === 1 ? -8 : i === 2 ? -14 : 0}px)`, borderTop: `3px solid ${c.color}` }}
           onMouseEnter={() => setHover(i)}
         >
           <div className="flex items-center justify-between px-2.5 pt-2">
             <span className="mono text-[7.5px] font-medium uppercase tracking-[0.1em] text-ink-faint">{c.tag === 'OURS' ? 'OURS' : c.tag} · LEAD-0{i + 1}</span>
-            <span className="rounded-full px-1.5 py-[1px] text-[7.5px] font-semibold uppercase tracking-[0.06em]" style={{ background: i === 0 ? 'rgba(20,20,20,0.08)' : i === 1 ? 'rgba(201,162,39,0.28)' : 'rgba(31,63,176,0.14)', color: i === 2 ? '#1f3fb0' : i === 1 ? '#6b520d' : '#3e3a34' }}>
+            <span className="rounded-full px-1.5 py-[1px] text-[7.5px] font-semibold uppercase tracking-[0.06em]" style={{ background: i === 0 ? 'rgba(255, 255, 255, 0.08)' : i === 1 ? 'rgba(194, 194, 194, 0.24)' : 'rgba(164, 164, 164, 0.18)', color: i === 2 ? '#bababa' : i === 1 ? '#d7d7d7' : '#bfbfbf' }}>
               {i === 0 ? 'saved' : i === 1 ? `${oursLabel} · rev ${targetRev}` : '3 revs'}
             </span>
           </div>
@@ -138,7 +139,7 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
               const changed = c.key === 'base' ? false : c.key === 'ours' ? r.outcome === 'ours' || r.outcome === 'conflict' : r.outcome === 'theirs' || r.outcome === 'conflict';
               return (
                 <div key={r.blockId} className="flex items-center gap-1.5 text-[9.5px] leading-[13px] text-ink-soft">
-                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: changed ? c.color : 'rgba(20,20,20,0.18)' }} />
+                  <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ background: changed ? c.color : 'rgba(255, 255, 255, 0.22)' }} />
                   <span className="truncate"><span className="font-semibold text-ink">{r.clauseLabel}</span> · {salientValue(blk)}</span>
                 </div>
               );
@@ -150,7 +151,7 @@ function StackedLayers({ rows, baseRev, targetRev, sourceRev, conflicts, combine
       {/* tap dots + labels */}
       {cards.map((c, i) => (
         <div key={c.key} className="absolute bottom-[6px] z-40 flex w-[100px] flex-col items-center" style={{ left: 18 + i * 202 + 96 - 50 }}>
-          <div ref={(el) => { dotsRef.current[i] = el; }} className="h-2.5 w-2.5 rounded-full border-2 border-[#f1ede4]" style={{ background: c.color }} />
+          <div ref={(el) => { dotsRef.current[i] = el; }} className="h-2.5 w-2.5 rounded-full border-2 border-[#131313]" style={{ background: c.color }} />
           <div className="mono mt-1 text-[8px] font-semibold uppercase tracking-[0.1em] text-ink-soft">{c.label}</div>
           <div className="mono text-[7.5px] text-ink-faint">LEAD-0{i + 1}</div>
         </div>
@@ -193,7 +194,7 @@ function ChangeTable({ rows, conflicts, resolutions, targetName, sourceName, bas
                   <td className="py-3 pr-3 align-top font-semibold text-ink">{r.clauseLabel}</td>
                   <td className="px-2 py-3 align-top text-ink-faint"><span className="line-clamp-2">{cell(r.base)}</span></td>
                   <td className={`px-2 py-3 align-top ${r.outcome === 'ours' ? 'font-medium text-cobalt-deep' : 'text-ink-soft'}`}><span className="line-clamp-2">{cell(r.ours)}</span></td>
-                  <td className={`px-2 py-3 align-top ${r.outcome === 'theirs' ? 'font-medium text-[#1f5a40]' : 'text-ink-soft'}`}><span className="line-clamp-2">{cell(r.theirs)}</span></td>
+                  <td className={`px-2 py-3 align-top ${r.outcome === 'theirs' ? 'font-medium text-[#d0d0d0]' : 'text-ink-soft'}`}><span className="line-clamp-2">{cell(r.theirs)}</span></td>
                   <td className="px-2 py-3 align-top">
                     {isConflict ? (
                       <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-seal">
@@ -203,7 +204,7 @@ function ChangeTable({ rows, conflicts, resolutions, targetName, sourceName, bas
                     ) : r.outcome === 'ours' ? (
                       <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-cobalt-deep"><span className="h-2 w-2 rounded-full bg-cobalt" /> Keep {targetName}’s draft</span>
                     ) : r.outcome === 'theirs' ? (
-                      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#1f5a40]"><span className="h-2 w-2 rounded-full bg-moss" /> Keep {sourceName}’s draft</span>
+                      <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-[#d0d0d0]"><span className="h-2 w-2 rounded-full bg-moss" /> Keep {sourceName}’s draft</span>
                     ) : r.outcome === 'deleted-ours' ? (
                       <span className="inline-flex items-center gap-1.5 text-[11.5px] font-semibold text-seal"><span className="h-2 w-2 rounded-full bg-seal" /> Removed in {targetName}</span>
                     ) : r.outcome === 'deleted-theirs' ? (
@@ -246,7 +247,7 @@ function ResolvePath({ steps, note, noteTone = 'stale' }: { steps: { n: string; 
           </li>
         ))}
       </ol>
-      {note && <div className={`mt-4 rounded-md px-2 py-1.5 text-[8.5px] leading-[13px] ${noteTone === 'stale' ? 'bg-mustard/20 text-[#6b520d]' : noteTone === 'moss' ? 'bg-moss/15 text-[#1f5a40]' : 'bg-seal/10 text-seal'}`}>{note}</div>}
+      {note && <div className={`mt-4 rounded-md px-2 py-1.5 text-[8.5px] leading-[13px] ${noteTone === 'stale' ? 'bg-mustard/20 text-[#d7d7d7]' : noteTone === 'moss' ? 'bg-moss/15 text-[#d0d0d0]' : 'bg-seal/10 text-seal'}`}>{note}</div>}
     </div>
   );
 }
@@ -255,8 +256,8 @@ function ConflictOptions({ conflict, res, custom, reason, targetName, sourceName
   const oTxt = conflict.ours ? blockText(conflict.ours) : 'Deleted in target';
   const tTxt = conflict.theirs ? blockText(conflict.theirs) : 'Deleted in source';
   const options: { key: 'ours' | 'theirs'; title: string; value: string; full: string; tag: string; tone: string }[] = [
-    { key: 'ours', title: `${targetName}’s draft · target branch`, value: salientValue(conflict.ours), full: oTxt, tag: 'target', tone: '#c9a227' },
-    { key: 'theirs', title: `${sourceName}’s draft · source branch`, value: salientValue(conflict.theirs), full: tTxt, tag: 'source', tone: '#1f3fb0' },
+    { key: 'ours', title: `${targetName}’s draft · target branch`, value: salientValue(conflict.ours), full: oTxt, tag: 'target', tone: '#c2c2c2' },
+    { key: 'theirs', title: `${sourceName}’s draft · source branch`, value: salientValue(conflict.theirs), full: tTxt, tag: 'source', tone: '#a4a4a4' },
   ];
   return (
     <div>
@@ -271,7 +272,7 @@ function ConflictOptions({ conflict, res, custom, reason, targetName, sourceName
               <span className="block truncate text-[11px] font-semibold text-ink">{o.title}</span>
               <span className="mt-0.5 flex flex-wrap items-center justify-between gap-x-2 gap-y-1">
                 <span className="display whitespace-nowrap text-[17px] leading-tight text-ink">{o.value}</span>
-                <span className="mono shrink-0 rounded-full px-2 py-[3px] text-[8px] font-medium uppercase tracking-[0.08em]" style={{ background: `${o.tone}22`, color: o.key === 'ours' ? '#6b520d' : '#1f3fb0' }}>{o.tag} · proposed</span>
+                <span className="mono shrink-0 rounded-full px-2 py-[3px] text-[8px] font-medium uppercase tracking-[0.08em]" style={{ background: `${o.tone}22`, color: o.key === 'ours' ? '#d7d7d7' : '#bababa' }}>{o.tag} · proposed</span>
               </span>
               <span className="mt-0.5 block truncate text-[10.5px] text-ink-faint">{o.full}</span>
             </span>
@@ -779,9 +780,9 @@ export default function MergeStudioPage() {
           <section className="card rounded-2xl p-4 sm:p-5">
             <div className="grid gap-3 md:grid-cols-[1fr_auto_1fr]">
               <div className="rounded-xl border border-mustard/35 bg-mustard/[0.06] p-3">
-                <div className="mono text-[9px] font-medium uppercase tracking-[0.1em] text-[#6b520d]">Into · target branch (OURS)</div>
+                <div className="mono text-[9px] font-medium uppercase tracking-[0.1em] text-[#d7d7d7]">Into · target branch (OURS)</div>
                 <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                  <Icon.Branch size={15} className="text-[#6b520d]" />
+                  <Icon.Branch size={15} className="text-[#d7d7d7]" />
                   <select className="input !h-8 flex-1 !w-auto text-[13px] font-semibold" value={target?.id || ''} onChange={(e) => { setTargetId(e.target.value); setActiveReqId(null); setResolutions({}); setMyReasons({}); }} aria-label="Target branch (into)">
                     {docBranches.map((b) => <option key={b.id} value={b.id}>{b.name} · r{b.head_rev}</option>)}
                   </select>
@@ -849,21 +850,41 @@ export default function MergeStudioPage() {
             <div className="grid gap-5 xl:grid-cols-[minmax(0,688px)_minmax(0,1fr)]">
               {/* ---------- LEFT COLUMN: stacked layers + change table ---------- */}
               <div className="min-w-0 space-y-5">
-                <section className="rounded-2xl border border-line bg-paper-soft p-4 shadow-card">
-                  <StackedLayers
-                    rows={live.rows}
-                    baseRev={live.baseRev?.rev ?? '?'}
-                    targetRev={oursHead?.rev ?? '?'}
-                    sourceRev={theirsHead?.rev ?? '?'}
-                    conflicts={live.conflicts}
-                    combinedByBlock={combinedByBlock}
-                    baseLabel="BASE"
-                    oursLabel="OURS"
-                    theirsLabel="THEIRS"
-                  />
-                </section>
-
-                <ChangeTable rows={live.rows} conflicts={live.conflicts} resolutions={resolutions} targetName={targetOwner} sourceName={sourceOwner} baseRev={live.baseRev?.rev ?? '?'} />
+                <GitHubMergeDiff
+                  docName={doc?.name || 'Agreement'}
+                  rows={live.rows}
+                  conflicts={live.conflicts}
+                  resolutions={resolutions}
+                  reasonDraft={reasonDraft}
+                  customText={customText}
+                  targetName={targetOwner}
+                  sourceName={sourceOwner}
+                  targetLabel={targetLabel}
+                  sourceLabel={sourceLabel}
+                  targetRev={oursHead?.rev ?? '?'}
+                  sourceRev={theirsHead?.rev ?? '?'}
+                  baseRev={live.baseRev?.rev ?? '?'}
+                  canEdit={canEdit}
+                  onChoose={(conflict, choice) => {
+                    setResolutions((prev) => {
+                      const cur = prev[conflict.id] || { choice, reason: '' };
+                      const fallback = blockText(conflict.ours || conflict.theirs || { id: '', type: 'paragraph', runs: [] });
+                      return { ...prev, [conflict.id]: { ...cur, choice, custom: choice === 'custom' ? (customText[conflict.id] || cur.custom || fallback) : undefined } };
+                    });
+                    if (choice === 'custom' && !customText[conflict.id]) {
+                      setCustomText((p) => ({ ...p, [conflict.id]: blockText(conflict.ours || conflict.theirs || { id: '', type: 'paragraph', runs: [] }) }));
+                    }
+                    setActiveConflictId(conflict.id);
+                  }}
+                  onCustom={(conflict, v) => {
+                    setCustomText((p) => ({ ...p, [conflict.id]: v }));
+                    setResolutions((p) => ({ ...p, [conflict.id]: { ...(p[conflict.id] || { choice: 'custom' as const, reason: '' }), choice: 'custom' as const, custom: v } }));
+                  }}
+                  onReason={(conflict, v) => {
+                    setReasonDraft((p) => ({ ...p, [conflict.id]: v }));
+                    setResolutions((p) => ({ ...p, [conflict.id]: { ...(p[conflict.id] || { choice: 'theirs' as const }), reason: v } }));
+                  }}
+                />
 
                 {/* Scrub control for the combined preview */}
                 <section className="rounded-2xl border border-line bg-paper-soft p-4 shadow-card">
@@ -1053,7 +1074,7 @@ export default function MergeStudioPage() {
                                   {live.conflicts.map((c, i) => {
                                     const okRes = !!(resolutions[c.id]?.choice && (resolutions[c.id]?.reason || '').trim());
                                     return (
-                                      <button key={c.id} onClick={() => setActiveConflict(c.id)} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition ${c.id === conflict.id ? 'border-ink bg-ink text-paper-soft' : okRes ? 'border-moss/40 bg-moss/10 text-[#1f5a40]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>
+                                      <button key={c.id} onClick={() => setActiveConflict(c.id)} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-[10.5px] font-medium transition ${c.id === conflict.id ? 'border-ink bg-ink text-paper-soft' : okRes ? 'border-moss/40 bg-moss/10 text-[#d0d0d0]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>
                                         {String(i + 1).padStart(2, '0')} {c.clauseLabel} · {okRes ? resolutions[c.id].choice : 'open'}
                                       </button>
                                     );
@@ -1159,7 +1180,7 @@ export default function MergeStudioPage() {
                               {isPartner && pp && (
                                 <button className="btn btn-primary" onClick={() => approve(pp)} disabled={!!busyAction}><Icon.Shield size={14} /> Approve exact preview as Maya</button>
                               )}
-                              {!isPartner && pp && <span className="rounded-md bg-ochre/15 px-2.5 py-1.5 text-[11.5px] font-medium text-[#6b520d]">Partner approval required — sign in as Maya to approve and merge</span>}
+                              {!isPartner && pp && <span className="rounded-md bg-ochre/15 px-2.5 py-1.5 text-[11.5px] font-medium text-[#d7d7d7]">Partner approval required — sign in as Maya to approve and merge</span>}
                             </div>
                             {unresolvedConflicts.length > 0 && (
                               <p className="mt-2 text-[11.5px] font-medium text-seal">{unresolvedConflicts.length} clash{unresolvedConflicts.length > 1 ? 'es' : ''} still need a chosen wording and a recorded reason before a preview can be generated.</p>
@@ -1176,7 +1197,7 @@ export default function MergeStudioPage() {
                             {live.conflicts.map((c, i) => {
                               const okRes = !!(resolutions[c.id]?.choice && (resolutions[c.id]?.reason || '').trim());
                               return (
-                                <span key={c.id} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${okRes ? 'border-moss/35 bg-moss/10 text-[#1f5a40]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>
+                                <span key={c.id} className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[10.5px] font-medium ${okRes ? 'border-moss/35 bg-moss/10 text-[#d0d0d0]' : 'border-seal/35 bg-seal/[0.06] text-seal'}`}>
                                   {String(i + 1).padStart(2, '0')} {c.clauseLabel} · {okRes ? resolutions[c.id].choice : 'open'}
                                 </span>
                               );
@@ -1291,14 +1312,14 @@ export default function MergeStudioPage() {
                 </ol>
                 <Link href={`/matter/${matterId}/editor?doc=${docId}`} className="btn btn-primary mt-4"><Icon.Branch size={14} /> Open editor to create a branch</Link>
               </div>
-              <div className="relative h-[220px] overflow-hidden rounded-[14px] bg-[#f1ede4]">
-                <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(20,20,20,0.06) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
+              <div className="relative h-[220px] overflow-hidden rounded-[14px] bg-[#131313]">
+                <div className="pointer-events-none absolute inset-0 opacity-60" style={{ backgroundImage: 'radial-gradient(rgba(255, 255, 255, 0.07) 0.7px, transparent 0.8px)', backgroundSize: '7px 7px' }} />
                 {[
-                  { t: 'Starting draft', s: `shared base · r${oursHead?.rev ?? 1}`, c: '#3e3a34', x: 24, y: 66, r: -3 },
-                  { t: `${targetLabel} · current`, s: `target branch · r${oursHead?.rev ?? 1}`, c: '#c9a227', x: 128, y: 44, r: -0.5 },
-                  { t: 'Second branch', s: 'create in editor', c: '#1f3fb0', x: 236, y: 62, r: 3, dashed: true },
+                  { t: 'Starting draft', s: `shared base · r${oursHead?.rev ?? 1}`, c: '#999999', x: 24, y: 66, r: -3 },
+                  { t: `${targetLabel} · current`, s: `target branch · r${oursHead?.rev ?? 1}`, c: '#c2c2c2', x: 128, y: 44, r: -0.5 },
+                  { t: 'Second branch', s: 'create in editor', c: '#a4a4a4', x: 236, y: 62, r: 3, dashed: true },
                 ].map((c) => (
-                  <div key={c.t} className={`absolute h-[130px] w-[180px] rounded-[9px] px-3 py-2.5 ${c.dashed ? 'border-2 border-dashed' : 'border border-line-strong shadow-[0_16px_26px_-18px_rgba(20,20,20,0.55)]'}`} style={{ left: c.x, top: c.y, background: '#f5f2eb', transform: `rotate(${c.r}deg)`, borderTop: `3px solid ${c.c}`, borderColor: c.dashed ? c.c : undefined }}>
+                  <div key={c.t} className={`absolute h-[130px] w-[180px] rounded-[9px] px-3 py-2.5 ${c.dashed ? 'border-2 border-dashed' : 'border border-line-strong shadow-[0_16px_26px_-18px_rgba(0, 0, 0, 0.7)]'}`} style={{ left: c.x, top: c.y, background: '#1b1b1b', transform: `rotate(${c.r}deg)`, borderTop: `3px solid ${c.c}`, borderColor: c.dashed ? c.c : undefined }}>
                     <div className="mono text-[8px] uppercase tracking-[0.1em] text-ink-faint">{c.s}</div>
                     <div className="display mt-1 text-[17px] leading-tight">{c.t}</div>
                     <div className="mt-3 space-y-1">
@@ -1370,7 +1391,7 @@ function ConflictCell({ conflict, res, custom, reason, savedReason, canEdit, onC
         </div>
       )}
       {res && (
-        <div className="rounded border border-ink/15 bg-white/70 px-2 py-1.5 text-[11.5px] leading-snug">
+        <div className="rounded border border-ink/15 bg-white/[0.08] px-2 py-1.5 text-[11.5px] leading-snug">
           <strong>Chosen:</strong> {res.choice === 'ours' ? oursText : res.choice === 'theirs' ? theirsText : res.choice === 'both' ? `${oursText}  ·  ${theirsText}` : res.custom || custom}
         </div>
       )}

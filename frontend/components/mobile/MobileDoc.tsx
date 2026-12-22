@@ -455,13 +455,13 @@ export function MobileDoc({
       </div>
 
       {!online && (
-        <div className="flex items-start gap-2.5 rounded-2xl border border-seal/30 bg-[#fbf1ef] px-3.5 py-3 text-[12.5px] leading-snug text-seal" role="status">
+        <div className="flex items-start gap-2.5 rounded-2xl border border-seal/30 bg-[#1d1d1d] px-3.5 py-3 text-[12.5px] leading-snug text-seal" role="status">
           <Icon.Offline size={16} className="mt-0.5 shrink-0" />
           <span><strong>You are offline.</strong> {queued ? '1 edit is queued in this browser. It syncs and reconciles when the connection returns.' : 'Edits you make are queued locally and sync when the connection returns.'}</span>
         </div>
       )}
       {denied && (
-        <div className="flex items-start gap-2.5 rounded-2xl border-2 border-seal/35 bg-[#fbf1ef] px-3.5 py-3 text-[12.5px] leading-snug text-seal" role="alert">
+        <div className="flex items-start gap-2.5 rounded-2xl border-2 border-seal/35 bg-[#1d1d1d] px-3.5 py-3 text-[12.5px] leading-snug text-seal" role="alert">
           <Icon.Shield size={16} className="mt-0.5 shrink-0" />
           <span><strong>Access removed — edits are not saved.</strong> New reads, writes and live updates are blocked. Text typed here was kept locally and was not sent.</span>
         </div>
@@ -485,7 +485,7 @@ export function MobileDoc({
       {pane === 'read' && (
         <>
           {!canEdit && (
-            <div className="flex items-start gap-2 rounded-xl border border-ochre/30 bg-ochre/[0.07] px-3 py-2.5 text-[12px] leading-snug text-[#8a5a12]">
+            <div className="flex items-start gap-2 rounded-xl border border-ochre/30 bg-ochre/[0.07] px-3 py-2.5 text-[12px] leading-snug text-[#d7d7d7]">
               <Icon.Eye size={14} className="mt-0.5 shrink-0" />
               {reviewerLike ? 'Invited reviewer: read, select text for AI, comment and resolve. Editing is disabled.' : 'Read-only for your role.'}
             </div>
@@ -547,7 +547,7 @@ export function MobileDoc({
                             <button className="btn btn-sm btn-primary" onClick={() => commitEdit(b)}><Icon.Check size={13} /> Done</button>
                             <button
                               className="btn btn-sm"
-                              onClick={() => { commitEdit(b, false); setEditingId(null); onOpenAi({ blockId: b.id, start: 0, end: text.length, text }); }}
+                              onClick={() => { commitEdit(b, false); setEditingId(null); onOpenAi({ blockId: b.id, start: 0, end: editDraft.length, text: editDraft }); }}
                             >
                               <Icon.Sparkle size={13} /> Rewrite with AI
                             </button>
@@ -774,7 +774,7 @@ export function MobileDoc({
               <Icon.Plus size={15} /> Branch from r{head.rev}
             </button>
           )}
-          {!canEdit && <div className="rounded-xl bg-ochre/10 px-3 py-2.5 text-[12px] text-[#8a5a12]">Only a partner or editor can create a branch.</div>}
+          {!canEdit && <div className="rounded-xl bg-ochre/10 px-3 py-2.5 text-[12px] text-[#d7d7d7]">Only a partner or editor can create a branch.</div>}
         </div>
       </MobileSheet>
 
@@ -853,7 +853,7 @@ export function MobileDoc({
         {sourceFile && (
           <div className="space-y-3">
             {sourcePreview?.quote && (
-              <div className="rounded-xl border border-ochre/35 bg-[#fbf5ea] px-3.5 py-3 text-[12.5px] leading-relaxed text-[#7a5010]">
+              <div className="rounded-xl border border-ochre/35 bg-[#232323] px-3.5 py-3 text-[12.5px] leading-relaxed text-[#d7d7d7]">
                 <div className="m-label !text-ochre">Citation · {sourceFile.source_id} r{sourceFile.rev}</div>
                 <div className="mt-1">“{sourcePreview.quote}”</div>
               </div>

@@ -11,6 +11,7 @@ import { Chip, Avatar } from '@/components/Shell';
 import { Icon } from '@/components/icons';
 import { AI_PROPOSALS, Block, BlockType, Comment, SeedFile, USERS, blockText, htmlToRuns } from '@/lib/demo';
 import { blocksToPlainText, downloadBlob, exportBlocksAsDocx, importDocxFile, buildDocx } from '@/lib/docx';
+import { monoColor } from '@/lib/utils';
 
 type SaveState = 'saved' | 'saving' | 'dirty' | 'offline' | 'denied';
 
@@ -96,8 +97,26 @@ function EditorInner() {
   const fileInput = useRef<HTMLInputElement>(null);
   const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const savedRevRef = useRef<string>('');
+  const headMovedWarnRef = useRef<string>('');
   const editSeqRef = useRef(0);
   const blockChangeSeq = useRef<Record<string, number>>({});
+  // Local undo/redo stacks for formatting and structural edits (each entry is a full blocks snapshot).
+  const historyRef = useRef<{ past: Block[][]; future: Block[][] }>({ past: [], future: [] });
+  const lastHistAt = useRef(0);
+  const [, setHistTick] = useState(0);
+  const [findOpen, setFindOpen] = useState(false);
+  const [findQuery, setFindQuery] = useState('');
+  const [replaceWith, setReplaceWith] = useState('');
+  const [insertOpen, setInsertOpen] = useState(false);
+  const [charOpen, setCharOpen] = useState(false);
+  const pushHistory = useCallback((snapshot: Block[]) => {
+    const now = Date.now();
+    if (now - lastHistAt.current < 450 && historyRef.current.past.length) return;
+    lastHistAt.current = now;
+    historyRef.current.past = [...historyRef.current.past.slice(-39), clone(snapshot)];
+    historyRef.current.future = [];
+    setHistTick((t) => t + 1);
+  }, []);
 
   const myMembership = state.team.find((t) => t.matter_id === matterId && t.user_id === user?.id && t.status === 'Active');
   const isMemberNow = !!myMembership;
@@ -124,9 +143,10 @@ function EditorInner() {
   useEffect(() => {
     if (!branch || !head) return;
     if (branchId !== branch.id) setBranchId(branch.id);
-    // Load when the buffer is empty (initial mount / doc switch) or clean (no unsaved local changes).
-    const clean = !savedRevRef.current || (savedRevRef.current === head.id && pendingOps === 0);
-    if (clean && blocksRef.current.length === 0 || clean && savedRevRef.current !== head.id && pendingOps === 0) {
+    // Load when nothing is unsaved and the buffer is empty (initial mount / doc switch) or the
+    // head moved underneath us (e.g. another tab saved) — never clobber unsaved local edits.
+    const headMoved = !!savedRevRef.current && savedRevRef.current !== head.id;
+    if (pendingOps === 0 && (blocksRef.current.length === 0 || headMoved)) {
       const loaded = clone(head.blocks);
       blocksRef.current = loaded;
       setBlocks(loaded);
@@ -159,9 +179,13 @@ function EditorInner() {
         return false;
       }
       if (branchBlocks(branch.id).length && headRevId && savedRevRef.current !== headRevId) {
-        // Someone else moved the branch head while we were typing. Reconcile unsafe → do not silently overwrite.
-        const baseBlocks = blocksRef.current;
-        void baseBlocks;
+        // Someone else moved the branch head while we were typing. Revisions are immutable, so the
+        // text is saved as a new revision on top rather than overwriting history — but tell the
+        // lawyer once so they know to reconcile the two heads in Merge Studio.
+        if (headMovedWarnRef.current !== headRevId) {
+          headMovedWarnRef.current = headRevId;
+          toast({ tone: 'warn', title: 'Branch head moved while you were typing', body: 'Your text is saved as a new revision on top of the latest head. Merge Studio reconciles the two versions.' });
+        }
       }
       setSaveState('saving');
       const curHead = branchHead(branch.id);
@@ -223,6 +247,7 @@ function EditorInner() {
       }
       return;
     }
+    pushHistory(blocksRef.current);
     setBlocks(nextBlocks);
     blocksRef.current = nextBlocks;
     scheduleSave(nextBlocks, note);
@@ -283,6 +308,7 @@ function EditorInner() {
   // ---------- Block editing helpers ----------
   const commitBlockHtml = (blockId: string, html: string, type?: BlockType) => {
     const runs = htmlToRuns(html);
+    pushHistory(blocksRef.current);
     const next = blocksRef.current.map((b) => (b.id === blockId ? { ...b, type: type || b.type, runs } : b));
     // Native contentEditable mutates DOM directly; sync our state and re-render cleanly on next pass
     blocksRef.current = next;
@@ -297,25 +323,224 @@ function EditorInner() {
     applyEdit(next, 'Formatting');
   };
 
-  const execWrap = (tag: 'strong' | 'em') => {
+  const formatSelection = (cmd: 'bold' | 'italic' | 'underline' | 'strikeThrough' | 'highlight' | 'superscript' | 'subscript') => {
     if (!activeBlock || !canEdit) return;
     const sel = window.getSelection();
     if (!sel || sel.rangeCount === 0 || sel.isCollapsed) {
-      toast({ tone: 'info', title: 'Select text inside a block first', body: 'Highlight words in a paragraph, then press B or I to toggle bold or italic.' });
+      toast({ tone: 'info', title: 'Select text inside a block first', body: 'Highlight words in a paragraph, then apply bold, italic, underline, strike-through, highlight, superscript or subscript.' });
       return;
     }
     const range = sel.getRangeAt(0);
     const el = document.getElementById(`blk-${activeBlock}`);
     if (!el || !el.contains(range.commonAncestorContainer)) {
-      toast({ tone: 'info', title: 'Select text inside the active block', body: 'Click into the block, highlight a phrase, then apply bold or italic.' });
+      toast({ tone: 'info', title: 'Select text inside the active block', body: 'Click into the block, highlight a phrase, then apply formatting.' });
       return;
     }
-    document.execCommand('styleWithCSS', false, 'false');
-    document.execCommand(tag === 'strong' ? 'bold' : 'italic', false);
-    // read back from DOM
-    const html = el.innerHTML;
-    commitBlockHtml(activeBlock, html);
+    pushHistory(blocksRef.current);
+    if (cmd === 'highlight') {
+      const anc = range.commonAncestorContainer;
+      const host = anc.nodeType === 1 ? (anc as HTMLElement) : anc.parentElement;
+      const existing = host?.closest('mark');
+      if (existing && el.contains(existing)) {
+        const parent = existing.parentNode;
+        if (parent) {
+          while (existing.firstChild) parent.insertBefore(existing.firstChild, existing);
+          parent.removeChild(existing);
+        }
+      } else {
+        try {
+          const mark = document.createElement('mark');
+          range.surroundContents(mark);
+        } catch {
+          const frag = range.extractContents();
+          const mark = document.createElement('mark');
+          mark.appendChild(frag);
+          range.insertNode(mark);
+        }
+      }
+    } else if (cmd === 'superscript' || cmd === 'subscript') {
+      document.execCommand('styleWithCSS', false, 'false');
+      document.execCommand(cmd, false);
+    } else {
+      document.execCommand('styleWithCSS', false, 'false');
+      document.execCommand(cmd, false);
+    }
+    commitBlockHtml(activeBlock, el.innerHTML);
+    setHistTick((t) => t + 1);
   };
+
+  // Text colour: applies to the selected phrase, or to the whole active block when nothing is selected.
+  const applyTextColor = (rawColor: string) => {
+    const color = rawColor === 'inherit' ? 'inherit' : monoColor(rawColor) || rawColor;
+    if (!activeBlock || !canEdit) return;
+    const el = document.getElementById(`blk-${activeBlock}`);
+    if (!el) return;
+    const sel = window.getSelection();
+    const hasSelInBlock = !!sel && sel.rangeCount > 0 && !sel.isCollapsed && el.contains(sel.getRangeAt(0).commonAncestorContainer);
+    if (!hasSelInBlock) {
+      // Toggle block colour when the caret is collapsed
+      const blk = blocksRef.current.find((b) => b.id === activeBlock);
+      const allSame = !!blk && blk.runs.length > 0 && blk.runs.every((r) => (r.color || '') === (color === 'inherit' ? '' : color));
+      const next = blocksRef.current.map((b) => (b.id === activeBlock ? { ...b, runs: b.runs.map((r) => { const { color: _c, ...rest } = r; return allSame || color === 'inherit' ? rest : { ...rest, color }; }) } : b));
+      applyEdit(next, 'Changed text colour');
+      setRenderEpoch((e) => e + 1);
+      return;
+    }
+    pushHistory(blocksRef.current);
+    document.execCommand('styleWithCSS', false, 'true');
+    document.execCommand('foreColor', false, color === 'inherit' ? '#181818' : color);
+    commitBlockHtml(activeBlock, el.innerHTML);
+    setHistTick((t) => t + 1);
+  };
+
+  // Insert raw text at the caret of the active block (or append when focus is elsewhere).
+  const insertTextAtCaret = (text: string) => {
+    if (!activeBlock || !canEdit) return;
+    const el = document.getElementById(`blk-${activeBlock}`);
+    if (!el) return;
+    el.focus();
+    const sel = window.getSelection();
+    let inside = false;
+    if (sel && sel.rangeCount > 0) inside = el.contains(sel.getRangeAt(0).commonAncestorContainer);
+    if (!inside || !sel) {
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      sel?.removeAllRanges();
+      sel?.addRange(r);
+    }
+    pushHistory(blocksRef.current);
+    document.execCommand('insertText', false, text);
+    commitBlockHtml(activeBlock, el.innerHTML);
+    setHistTick((t) => t + 1);
+  };
+
+  const insertSignatureBlock = () => {
+    if (!canEdit) return;
+    const base = Date.now().toString(36);
+    const mk = (suffix: string, type: BlockType, text: string): Block => ({ id: `b-sig-${suffix}-${base}`, type, runs: [{ text }] });
+    const arr = [...blocksRef.current];
+    const idx = activeBlock ? arr.findIndex((b) => b.id === activeBlock) : -1;
+    const at = idx >= 0 ? idx + 1 : arr.length;
+    arr.splice(
+      at,
+      0,
+      mk('h', 'heading', 'Signatures'),
+      mk('buyer', 'paragraph', 'For and on behalf of the Buyer: ______________________   Name: ______________________   Date: ____________'),
+      mk('seller', 'paragraph', 'For and on behalf of the Seller: ______________________   Name: ______________________   Date: ____________'),
+    );
+    editSeqRef.current += 1;
+    applyEdit(arr, 'Inserted signature block');
+    setInsertOpen(false);
+    toast({ tone: 'ok', title: 'Signature block inserted', body: 'Two execution lines were added under a “Signatures” heading.' });
+  };
+
+  const insertHorizontalRule = () => {
+    if (!canEdit) return;
+    const arr = [...blocksRef.current];
+    const base = Date.now().toString(36);
+    const idx = activeBlock ? arr.findIndex((b) => b.id === activeBlock) : -1;
+    const at = idx >= 0 ? idx + 1 : arr.length;
+    arr.splice(at, 0, { id: `b-p-rule-${base}`, type: 'paragraph', runs: [{ text: '────────────────────────────' }] });
+    editSeqRef.current += 1;
+    applyEdit(arr, 'Inserted separator');
+    setInsertOpen(false);
+  };
+
+  const clearFormatting = () => {
+    if (!activeBlock || !canEdit) return;
+    const next = blocksRef.current.map((b) => (b.id === activeBlock ? { ...b, runs: b.runs.map((r) => ({ text: r.text })) } : b));
+    applyEdit(next, 'Cleared formatting');
+    setRenderEpoch((e) => e + 1);
+    toast({ tone: 'info', title: 'Formatting cleared', body: 'Bold, italic, underline, strike-through, highlight, superscript, subscript and colour were removed from this block.' });
+  };
+
+  const applySnapshot = (snapshot: Block[], note: string) => {
+    const next = clone(snapshot);
+    editSeqRef.current += 1;
+    blocksRef.current = next;
+    setBlocks(next);
+    setRenderEpoch((e) => e + 1);
+    scheduleSave(next, note);
+  };
+
+  const undoEdit = () => {
+    if (!canEdit || !historyRef.current.past.length) return;
+    const prev = historyRef.current.past[historyRef.current.past.length - 1];
+    historyRef.current.past = historyRef.current.past.slice(0, -1);
+    historyRef.current.future = [clone(blocksRef.current), ...historyRef.current.future.slice(0, 39)];
+    setHistTick((t) => t + 1);
+    applySnapshot(prev, 'Undo');
+  };
+
+  const redoEdit = () => {
+    if (!canEdit || !historyRef.current.future.length) return;
+    const next = historyRef.current.future[0];
+    historyRef.current.future = historyRef.current.future.slice(1);
+    historyRef.current.past = [...historyRef.current.past.slice(-39), clone(blocksRef.current)];
+    setHistTick((t) => t + 1);
+    applySnapshot(next, 'Redo');
+  };
+
+  const duplicateBlock = (blockId: string) => {
+    if (!canEdit) return;
+    const arr = [...blocksRef.current];
+    const i = arr.findIndex((b) => b.id === blockId);
+    if (i < 0) return;
+    const copy: Block = { ...clone(arr[i]), id: `${blockId}-copy-${Date.now().toString(36)}` };
+    arr.splice(i + 1, 0, copy);
+    applyEdit(arr, 'Duplicated block');
+    setActiveBlock(copy.id);
+    toast({ tone: 'info', title: 'Block duplicated', body: 'The copy has its own stable block ID.' });
+  };
+
+  const findMatches = useMemo(() => {
+    const q = findQuery.trim().toLowerCase();
+    if (!q) return 0;
+    return blocks.reduce((a, b) => a + (blockText(b).toLowerCase().split(q).length - 1), 0);
+  }, [blocks, findQuery]);
+
+  const replaceAllMatches = () => {
+    if (!canEdit) return;
+    const q = findQuery.trim();
+    if (!q) { toast({ tone: 'info', title: 'Enter text to find', body: 'Type a word or phrase in the find box first.' }); return; }
+    if (findMatches === 0) { toast({ tone: 'info', title: 'No matches', body: `“${q}” was not found in this draft.` }); return; }
+    const re = new RegExp(q.replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'gi');
+    const next = blocksRef.current.map((b) => ({ ...b, runs: [{ text: blockText(b).replace(re, replaceWith) }] }));
+    applyEdit(next, `Replaced “${q}” ×${findMatches}`);
+    setRenderEpoch((e) => e + 1);
+    toast({ tone: 'ok', title: `Replaced ${findMatches} match${findMatches === 1 ? '' : 'es'}`, body: `“${q}” → “${replaceWith}”. Saved as a new revision.` });
+  };
+
+  // Keyboard shortcuts inside the draft surface: Ctrl/⌘+B/I/U formatting, Ctrl/⌘+S manual save.
+  const formatSelectionRef = useRef(formatSelection);
+  formatSelectionRef.current = formatSelection;
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target || !docRef.current?.contains(target)) return;
+      const mod = e.metaKey || e.ctrlKey;
+      if (!mod) return;
+      const k = e.key.toLowerCase();
+      if (k === 's') {
+        e.preventDefault();
+        if (saveTimer.current) { clearTimeout(saveTimer.current); saveTimer.current = null; }
+        const ok = confirmSave(blocksRef.current, 'Manual save');
+        if (ok) {
+          setPendingOps(0);
+          setQueuedFor(null);
+          toast({ tone: 'ok', title: 'Saved', body: 'A new revision was confirmed by the server.' });
+        }
+        return;
+      }
+      if (k === 'b' || k === 'i' || k === 'u') {
+        e.preventDefault();
+        formatSelectionRef.current(k === 'b' ? 'bold' : k === 'i' ? 'italic' : 'underline');
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [confirmSave, toast]);
 
   const moveBlock = (blockId: string, dir: -1 | 1) => {
     if (!canEdit) return;
@@ -494,8 +719,6 @@ function EditorInner() {
       return;
     }
     // Simulate the supplied replacement source; original drafts and citations untouched.
-    const v2File = state.files.find((f) => f.id === 'doc-agreement-v2');
-    void v2File;
     toast({ tone: 'ok', title: 'Later agreement imported', body: 'Source V2 is stored as a separate original. V1 findings keep pointing at V1 — nothing is redirected.' });
   };
 
@@ -577,7 +800,7 @@ function EditorInner() {
   const saveLabel: Record<SaveState, { label: string; tone: string; dot: string }> = {
     saved: { label: 'Saved', tone: 'text-moss', dot: 'bg-moss' },
     saving: { label: online ? 'Saving…' : 'Offline — queued', tone: 'text-ochre', dot: 'bg-ochre' },
-    dirty: { label: 'Unsaved changes', tone: 'text-[#8a5a12]', dot: 'bg-ochre' },
+    dirty: { label: 'Unsaved changes', tone: 'text-[#d7d7d7]', dot: 'bg-ochre' },
     offline: { label: `Offline${pendingOps ? ' — 1 edit queued' : ''}`, tone: 'text-seal', dot: 'bg-seal' },
     denied: { label: 'Not saved — access removed', tone: 'text-seal', dot: 'bg-seal' },
   };
@@ -613,7 +836,7 @@ function EditorInner() {
 
       {/* Access-removed banner (editor-level) */}
       {deniedBanner && !isMemberNow && (
-        <div className="fade-up mb-4 flex items-start gap-3 rounded-xl border-2 border-seal/40 bg-[#fbf1ef] px-4 py-3.5 text-seal" role="alert">
+        <div className="fade-up mb-4 flex items-start gap-3 rounded-xl border-2 border-seal/40 bg-[#1d1d1d] px-4 py-3.5 text-seal" role="alert">
           <Icon.Shield size={18} className="mt-0.5 shrink-0" />
           <div className="text-[13px] leading-relaxed">
             <strong>Your edit was not saved — access removed.</strong> A partner removed your access to this matter. New reads, writes and live updates are blocked.
@@ -660,7 +883,7 @@ function EditorInner() {
 
       {/* Reconnect conflict resolution panel */}
       {offlineEdit && (
-        <div className="fade-up mb-4 rounded-xl border-2 border-seal/35 bg-[#fbf4f2] p-4" role="alertdialog" aria-label="Resolve conflicting offline edit">
+        <div className="fade-up mb-4 rounded-xl border-2 border-seal/35 bg-[#1d1d1d] p-4" role="alertdialog" aria-label="Resolve conflicting offline edit">
           <div className="flex items-start gap-2.5">
             <Icon.Alert size={18} className="mt-0.5 shrink-0 text-seal" />
             <div className="min-w-0 flex-1">
@@ -683,11 +906,11 @@ function EditorInner() {
                   const s = offlineEdit.serverBlocks.find((x) => x.id === m.id)!;
                   return (
                     <div key={m.id} className="mt-3 grid gap-2 md:grid-cols-2">
-                      <div className="rounded-lg border border-cobalt/25 bg-white/70 p-3">
+                      <div className="rounded-lg border border-cobalt/25 bg-white/[0.08] p-3">
                         <div className="eyebrow !text-cobalt">Saved on server by someone else</div>
                         <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">{blockText(s)}</p>
                       </div>
-                      <div className="rounded-lg border border-seal/25 bg-white/70 p-3">
+                      <div className="rounded-lg border border-seal/25 bg-white/[0.08] p-3">
                         <div className="eyebrow !text-seal">Your offline text (not sent)</div>
                         <p className="mt-1 text-[13px] leading-relaxed text-ink-soft">{blockText(m)}</p>
                       </div>
@@ -750,57 +973,154 @@ function EditorInner() {
         </div>
       )}
 
-      {/* Toolbar */}
-      <div className="mb-3 flex flex-wrap items-center gap-1 rounded-xl border hairline bg-paper-soft px-2.5 py-2">
-        {([
-          ['paragraph', 'P', 'Paragraph', Icon.Doc],
-          ['heading', 'H', 'Heading', Icon.Heading],
-          ['bullet', '•', 'Bullet list', Icon.List],
-          ['numbered', '1.', 'Numbered list', Icon.Number],
-          ['title', 'T', 'Title', Icon.Heading],
-        ] as [BlockType, string, string, React.ComponentType<{ size?: number }>][]).map(([type, short, label, I]) => (
-          <button
-            key={type}
-            className={`btn btn-sm ${activeBlock && blocks.find((b) => b.id === activeBlock)?.type === type ? '!border-cobalt !bg-cobalt-wash !text-cobalt-deep' : '!border-transparent'}`}
-            onClick={() => changeType(type)}
-            disabled={!activeBlock || !canEdit}
-            title={`${label} (applies to the active block)`}
-            aria-label={label}
-          >
-            <I size={13} /> <span className="text-[11px]">{short === 'P' || short === 'H' || short === 'T' ? label : short}</span>
-          </button>
-        ))}
-        <span className="mx-1 h-5 w-px bg-ink/15" />
-        <button className="btn btn-sm !border-transparent" onClick={() => execWrap('strong')} disabled={!canEdit} title="Bold selected text"><Icon.Bold size={13} /></button>
-        <button className="btn btn-sm !border-transparent" onClick={() => execWrap('em')} disabled={!canEdit} title="Italic selected text"><Icon.Italic size={13} /></button>
-        <span className="mx-1 h-5 w-px bg-ink/15" />
-        <button className="btn btn-sm !border-transparent" onClick={() => addBlockAfter(activeBlock)} disabled={!canEdit} title="Add paragraph after active block"><Icon.Plus size={13} /> Paragraph</button>
-        <button className="btn btn-sm !border-transparent" onClick={insertClause} disabled={!canEdit} title="Insert a draft notice-period clause before the footer"><Icon.Plus size={13} /> Notice clause</button>
-        {activeBlock && canEdit && (
-          <>
-            <span className="mx-1 h-5 w-px bg-ink/15" />
-            <button className="btn btn-sm !border-transparent" onClick={() => moveBlock(activeBlock, -1)} title="Move active block up"><Icon.ChevronDown size={13} className="rotate-180" /> Up</button>
-            <button className="btn btn-sm !border-transparent" onClick={() => moveBlock(activeBlock, 1)} title="Move active block down"><Icon.ChevronDown size={13} /> Down</button>
-            <button className="btn btn-sm !border-transparent !text-seal" onClick={() => deleteBlock(activeBlock)} title="Delete active block"><Icon.Trash size={13} /></button>
-          </>
+      {/* Formatting toolbar */}
+      <div className="editor-toolbar mb-3 rounded-xl border hairline bg-paper-soft px-2.5 py-2.5 shadow-card">
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Block styles */}
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border hairline bg-paper/60 p-0.5" role="group" aria-label="Block style">
+            {([
+              ['paragraph', 'Paragraph', Icon.Doc],
+              ['title', 'Title', Icon.Heading],
+              ['heading', 'Heading', Icon.Heading],
+              ['quote', 'Quote', Icon.Quote],
+              ['bullet', 'Bullet', Icon.List],
+              ['numbered', 'Numbered', Icon.Number],
+            ] as [BlockType, string, React.ComponentType<{ size?: number }>][]).map(([type, label, I]) => (
+              <button
+                key={type}
+                type="button"
+                className={`btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px] ${activeBlock && blocks.find((b) => b.id === activeBlock)?.type === type ? '!border-cobalt !bg-cobalt-wash !text-cobalt-deep' : 'hover:!bg-white'}`}
+                onClick={() => changeType(type)}
+                disabled={!activeBlock || !canEdit}
+                title={`${label} (applies to the active block)`}
+                aria-label={label}
+              >
+                <I size={12} /> {label}
+              </button>
+            ))}
+          </div>
+
+          {/* Inline formatting */}
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border hairline bg-paper/60 p-0.5" role="group" aria-label="Inline formatting">
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('bold')} disabled={!canEdit || !activeBlock} title="Bold (⌘/Ctrl+B)" aria-label="Bold"><Icon.Bold size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('italic')} disabled={!canEdit || !activeBlock} title="Italic (⌘/Ctrl+I)" aria-label="Italic"><Icon.Italic size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('underline')} disabled={!canEdit || !activeBlock} title="Underline (⌘/Ctrl+U)" aria-label="Underline"><Icon.Underline size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('strikeThrough')} disabled={!canEdit || !activeBlock} title="Strike-through" aria-label="Strike-through"><Icon.Strike size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('highlight')} disabled={!canEdit || !activeBlock} title="Highlight selected text" aria-label="Highlight"><Icon.Highlight size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('superscript')} disabled={!canEdit || !activeBlock} title="Superscript (e.g. 1st, footnote marker)" aria-label="Superscript"><span className="text-[12px] font-semibold leading-none">x<sup className="text-[8px]">2</sup></span></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => formatSelection('subscript')} disabled={!canEdit || !activeBlock} title="Subscript (e.g. CO₂)" aria-label="Subscript"><span className="text-[12px] font-semibold leading-none">x<sub className="text-[8px]">2</sub></span></button>
+            <span className="mx-0.5 h-5 w-px bg-ink/10" aria-hidden />
+            {[
+              ['#181818', 'Ink colour'],
+              ['#414141', 'Cobalt — defined terms'],
+              ['#515151', 'Seal — redline emphasis'],
+              ['#686868', 'Moss — approved text'],
+              ['inherit', 'Default colour'],
+            ].map(([c, label]) => (
+              <button
+                key={c}
+                type="button"
+                className="flex h-7 w-5 items-center justify-center rounded hover:bg-white/[0.08] disabled:opacity-40"
+                onClick={() => applyTextColor(c)}
+                disabled={!canEdit || !activeBlock}
+                title={label}
+                aria-label={label}
+              >
+                <span className="h-3.5 w-3.5 rounded-full border border-ink/20" style={{ background: c === 'inherit' ? 'conic-gradient(#181818, #414141, #515151, #686868, #181818)' : c }} />
+              </button>
+            ))}
+            <button type="button" className="btn btn-sm !h-7 !border-transparent !px-2 !text-[11px]" onClick={clearFormatting} disabled={!canEdit || !activeBlock} title="Clear formatting on the active block">Clear</button>
+          </div>
+
+          {/* History + find */}
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border hairline bg-paper/60 p-0.5" role="group" aria-label="History and find">
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={undoEdit} disabled={!canEdit || historyRef.current.past.length === 0} title="Undo last edit / format" aria-label="Undo"><Icon.Undo size={13} /></button>
+            <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={redoEdit} disabled={!canEdit || historyRef.current.future.length === 0} title="Redo" aria-label="Redo"><Icon.Redo size={13} /></button>
+            <button type="button" className={`btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px] ${findOpen ? '!bg-cobalt-wash !text-cobalt-deep' : ''}`} onClick={() => setFindOpen((v) => !v)} title="Find and replace" aria-label="Find and replace"><Icon.Find size={13} /> Find</button>
+          </div>
+
+          {/* Insert */}
+          <div className="flex flex-wrap items-center gap-0.5 rounded-lg border hairline bg-paper/60 p-0.5" role="group" aria-label="Insert">
+            <button type="button" className="btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px]" onClick={() => addBlockAfter(activeBlock)} disabled={!canEdit} title="Add a paragraph after the active block"><Icon.Plus size={12} /> Paragraph</button>
+            <button type="button" className="btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px]" onClick={insertClause} disabled={!canEdit} title="Insert a draft notice-period clause before the footer"><Icon.Plus size={12} /> Clause</button>
+            <button type="button" className={`btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px] ${insertOpen ? '!bg-cobalt-wash !text-cobalt-deep' : ''}`} onClick={() => { setInsertOpen((v) => !v); setCharOpen(false); }} disabled={!canEdit} title="More insert tools: signature block, date, separator, special characters" aria-expanded={insertOpen}><Icon.Plus size={12} /> More</button>
+          </div>
+
+          {/* Active block actions */}
+          {activeBlock && canEdit && (
+            <div className="flex flex-wrap items-center gap-0.5 rounded-lg border hairline bg-paper/60 p-0.5" role="group" aria-label="Active block actions">
+              <button type="button" className="btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px]" onClick={() => moveBlock(activeBlock, -1)} title="Move active block up"><Icon.ChevronDown size={12} className="rotate-180" /> Up</button>
+              <button type="button" className="btn btn-sm !h-7 !border-transparent !px-2 !text-[11.5px]" onClick={() => moveBlock(activeBlock, 1)} title="Move active block down"><Icon.ChevronDown size={12} /> Down</button>
+              <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0" onClick={() => duplicateBlock(activeBlock)} title="Duplicate active block" aria-label="Duplicate active block"><Icon.Copy size={12} /></button>
+              <button type="button" className="btn btn-sm !h-7 !w-7 !border-transparent !px-0 !text-seal" onClick={() => deleteBlock(activeBlock)} title="Delete active block" aria-label="Delete active block"><Icon.Trash size={13} /></button>
+            </div>
+          )}
+        </div>
+
+        {findOpen && (
+          <div className="fade-up mt-2 flex flex-wrap items-center gap-2 rounded-lg border border-cobalt/25 bg-cobalt/[0.04] px-2.5 py-2">
+            <div className="relative min-w-[160px] flex-1 sm:max-w-[230px]">
+              <input className="input !h-8 !pr-14 !text-[12.5px]" placeholder="Find in draft…" value={findQuery} onChange={(e) => setFindQuery(e.target.value)} aria-label="Find text" />
+              <span className="mono absolute right-2 top-1/2 -translate-y-1/2 text-[10.5px] text-ink-faint">{findQuery.trim() ? `${findMatches} match${findMatches === 1 ? '' : 'es'}` : ''}</span>
+            </div>
+            <div className="relative min-w-[160px] flex-1 sm:max-w-[230px]">
+              <input className="input !h-8 !text-[12.5px]" placeholder="Replace with…" value={replaceWith} onChange={(e) => setReplaceWith(e.target.value)} aria-label="Replace with" />
+            </div>
+            <button type="button" className="btn btn-primary btn-sm" onClick={replaceAllMatches} disabled={!canEdit || !findQuery.trim() || findMatches === 0}>Replace all</button>
+            <button type="button" className="btn btn-sm" onClick={() => { setFindOpen(false); setFindQuery(''); setReplaceWith(''); }}>Close</button>
+          </div>
         )}
-        <span className="ml-auto hidden items-center gap-1.5 text-[11px] text-ink-faint lg:flex">
-          <Icon.Sparkle size={12} className="text-cobalt" /> Select text in the draft, then open <strong className="text-ink-soft">AI rewrite</strong> in the panel →
-        </span>
+
+        {insertOpen && (
+          <div className="fade-up mt-2 space-y-2 rounded-lg border border-cobalt/25 bg-cobalt/[0.04] px-2.5 py-2">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="eyebrow mr-1">Insert</span>
+              <button type="button" className="btn btn-sm" onClick={insertSignatureBlock}><Icon.Edit size={12} /> Signature block</button>
+              <button type="button" className="btn btn-sm" onClick={insertHorizontalRule}><span className="mono text-[12px] leading-none">—</span> Separator line</button>
+              <button type="button" className="btn btn-sm" onClick={() => insertTextAtCaret(new Date().toLocaleDateString('en-IN', { day: 'numeric', month: 'long', year: 'numeric' }))} disabled={!activeBlock} title="Insert today’s date at the caret">Today’s date</button>
+              <button type="button" className={`btn btn-sm ${charOpen ? '!bg-cobalt-wash !text-cobalt-deep' : ''}`} onClick={() => setCharOpen((v) => !v)} disabled={!activeBlock} aria-expanded={charOpen}><Icon.Table size={12} /> Special character</button>
+              <button type="button" className="btn btn-sm ml-auto" onClick={() => { setInsertOpen(false); setCharOpen(false); }}>Close</button>
+            </div>
+            {charOpen && (
+              <div className="flex flex-wrap items-center gap-1 rounded-lg border hairline bg-white/[0.08] p-1.5" role="group" aria-label="Special characters">
+                {['§', '¶', '©', '®', '™', '—', '–', '•', '…', '“', '”', '‘', '’', '₹', '€', '£', '×', '÷', '±', '≤', '≥', '→', '✓', '№'].map((ch) => (
+                  <button
+                    key={ch}
+                    type="button"
+                    className="flex h-7 w-7 items-center justify-center rounded border border-transparent text-[13px] text-ink-soft transition hover:border-cobalt/30 hover:bg-cobalt-wash hover:text-cobalt-deep"
+                    onClick={() => insertTextAtCaret(ch)}
+                    title={`Insert ${ch}`}
+                  >
+                    {ch}
+                  </button>
+                ))}
+              </div>
+            )}
+            <div className="text-[10.5px] text-ink-faint">Inserts go at the cursor inside the active block. Nothing is saved until the cursor leaves the block or autosave confirms.</div>
+          </div>
+        )}
+
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 px-1 text-[10.5px] text-ink-faint">
+          <span>Click a block to activate it · select text to format · <kbd className="rounded border hairline bg-white/[0.08] px-1">⌘/Ctrl+B</kbd> bold · <kbd className="rounded border hairline bg-white/[0.08] px-1">I</kbd> italic · <kbd className="rounded border hairline bg-white/[0.08] px-1">U</kbd> underline · <kbd className="rounded border hairline bg-white/[0.08] px-1">S</kbd> save</span>
+          <span className="hidden items-center gap-1 sm:inline-flex"><Icon.Sparkle size={11} className="text-cobalt" /> AI rewrite stays in the side panel</span>
+        </div>
       </div>
 
-      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_470px]">
+      <div className="grid gap-4 xl:grid-cols-[minmax(0,1fr)_360px] 2xl:grid-cols-[minmax(0,1fr)_450px]">
         {/* Draft surface */}
         <section className="min-w-0">
           <div className="overflow-hidden rounded-xl border hairline bg-paper-deep/50 shadow-card">
             <div className="flex items-center justify-between border-b hairline bg-paper-soft px-4 py-2.5 text-[11.5px] text-ink-faint">
               <span className="inline-flex items-center gap-1.5"><Icon.Edit size={13} /> Draft · <strong className="font-semibold text-ink-soft">{doc.name}</strong> · branch <span className="mono">{branch.name}</span></span>
-              <span className="mono">SHA {hashText(blocks.map((b) => blockText(b)).join('|'))}</span>
+              <span className="flex items-center gap-3">
+                <span className="hidden sm:inline">{blocks.reduce((a, b) => a + blockText(b).trim().split(/\s+/).filter(Boolean).length, 0)} words</span>
+                <span className="mono">SHA {hashText(blocks.map((b) => blockText(b)).join('|'))}</span>
+              </span>
             </div>
-            <div className="max-h-[72vh] overflow-y-auto thin-scroll p-4 sm:p-6">
+            <div className="max-h-[72vh] overflow-y-auto thin-scroll p-4 sm:p-6 lg:pl-12 lg:pr-7">
               <div
                 ref={docRef}
-                className={`doc-paper mx-auto max-w-[720px] rounded-sm border border-ink/10 px-5 py-8 shadow-[0_24px_50px_-30px_rgba(20,24,33,0.45)] sm:px-10 sm:py-10 ${!canEdit ? 'cursor-default' : ''}`}
+                className={`doc-paper mx-auto max-w-[720px] rounded-sm border border-ink/10 px-4 py-6 shadow-[0_24px_50px_-30px_rgba(24, 24, 24, 0.45)] sm:px-8 sm:py-9 ${!canEdit ? 'cursor-default' : ''}`}
                 onMouseUp={captureSelection}
                 onKeyUp={captureSelection}
                 aria-label="Editable draft"
@@ -815,14 +1135,16 @@ function EditorInner() {
                   const isFooterLike = idx === blocks.length - 1 && b.type === 'paragraph';
                   const typeCls =
                     b.type === 'title'
-                      ? 'display text-[30px] leading-[1.12] sm:text-[34px]'
+                      ? 'display text-[26px] leading-[1.14] sm:text-[32px]'
                       : b.type === 'heading'
-                        ? 'display text-[20px] leading-snug'
-                        : b.type === 'bullet' || b.type === 'numbered'
-                          ? 'text-[15px] leading-[1.75]'
-                          : isFooterLike
-                            ? 'text-[13px] italic leading-[1.75] text-ink-faint'
-                            : 'text-[15px] leading-[1.75]';
+                        ? 'display text-[18px] leading-snug sm:text-[20px]'
+                        : b.type === 'quote'
+                          ? 'border-l-2 border-cobalt/50 pl-3 text-[15px] italic leading-[1.75] text-ink-soft'
+                          : b.type === 'bullet' || b.type === 'numbered'
+                            ? 'text-[15px] leading-[1.75]'
+                            : isFooterLike
+                              ? 'text-[13px] italic leading-[1.75] text-ink-faint'
+                              : 'text-[15px] leading-[1.75]';
                   const isFirstMeta = idx === 0;
                   return (
                     <div
@@ -859,6 +1181,7 @@ function EditorInner() {
                           }}
                           onInput={(e) => {
                             // live-update in memory so switching block / selection sees current text, without saving yet
+                            pushHistory(blocksRef.current);
                             const nowRuns = htmlToRuns(e.currentTarget.innerHTML);
                             const next = blocksRef.current.map((x) => (x.id === b.id ? { ...x, runs: nowRuns } : x));
                             blocksRef.current = next;
@@ -896,23 +1219,31 @@ function EditorInner() {
                           }}
                           dangerouslySetInnerHTML={(() => {
                             const esc = (t: string) => t.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
-                            let html = b.runs.map((r) => { let t = esc(r.text); if (r.italic) t = `<em>${t}</em>`; if (r.bold) t = `<strong class="font-semibold">${t}</strong>`; return t; }).join('');
+                            let html = b.runs.map((r) => { let t = esc(r.text); if (r.highlight) t = `<mark>${t}</mark>`; if (r.underline) t = `<u>${t}</u>`; if (r.strike) t = `<s>${t}</s>`; if (r.italic) t = `<em>${t}</em>`; if (r.bold) t = `<strong class="font-semibold">${t}</strong>`; if (r.sup) t = `<sup>${t}</sup>`; if (r.sub) t = `<sub>${t}</sub>`; const rc = r.color ? monoColor(r.color) : undefined; if (rc && /^#[0-9a-fA-F]{3,8}$|^rgba?\([\d\s.,%]+\)$/.test(rc)) t = `<span style="color:${rc}">${t}</span>`; return t; }).join('');
                             if (b.type === 'bullet') html = `<span class="mr-2 inline-block select-none font-bold text-cobalt" contenteditable="false">•</span>` + html;
                             if (b.type === 'numbered') html = `<span class="mono mr-2 inline-block select-none text-[13px] font-semibold text-cobalt" contenteditable="false">${blocks.slice(0, idx + 1).filter((x) => x.type === 'numbered').length}.</span>` + html;
                             return { __html: html };
                           })()}
                         />
 
-                        {/* Block rail: comment count + hover actions */}
-                        <div className="pointer-events-none absolute -right-1 top-0 flex -translate-x-full items-center gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100">
+                        {/* Block rail: comment action sits in the left margin on desktop, inline on small screens */}
+                        <div className="pointer-events-none absolute -left-10 top-0 hidden items-center gap-1 opacity-0 transition group-hover:pointer-events-auto group-hover:opacity-100 sm:flex">
                           <button
-                            className="rounded-md border hairline bg-white px-1.5 py-1 text-[10.5px] font-semibold text-ink-soft shadow-sm hover:border-cobalt hover:text-cobalt"
+                            className="flex h-7 w-7 items-center justify-center rounded-md border hairline bg-white/[0.06] text-ink-faint shadow-sm hover:border-cobalt hover:text-cobalt"
                             onClick={(e) => { e.stopPropagation(); startComment(b.id); }}
                             title="Comment on this block"
+                            aria-label="Comment on this block"
                           >
-                            <Icon.Comment size={12} className="mr-0.5 inline" /> Comment
+                            <Icon.Comment size={13} />
                           </button>
                         </div>
+                        {isActive && (
+                          <div className="mt-1 flex items-center gap-1.5 sm:hidden">
+                            <button className="btn btn-sm !h-6 !px-2 !text-[10.5px]" onClick={(e) => { e.stopPropagation(); startComment(b.id); }}>
+                              <Icon.Comment size={11} /> Comment
+                            </button>
+                          </div>
+                        )}
                       </div>
 
                       {/* Anchored comments inline under the block */}
@@ -925,7 +1256,7 @@ function EditorInner() {
                                 <div className="flex flex-wrap items-center gap-1.5">
                                   <strong className="text-[12px]">{c.author}</strong>
                                   <span className="text-[10.5px] text-ink-faint">{c.created}</span>
-                                  {c.quote && !c.location_unresolved && <span className="max-w-[260px] truncate rounded bg-white/70 px-1.5 text-[10.5px] text-ink-faint">“{c.quote}”</span>}
+                                  {c.quote && !c.location_unresolved && <span className="max-w-[260px] truncate rounded bg-white/[0.08] px-1.5 text-[10.5px] text-ink-faint">“{c.quote}”</span>}
                                 </div>
                                 <div className="mt-0.5 leading-snug text-ink-soft">{c.body}</div>
                               </div>
@@ -945,12 +1276,12 @@ function EditorInner() {
                 })}
               </div>
               {!canEdit && (
-                <div className="mx-auto mt-3 max-w-[720px] rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3.5 py-2 text-[12px] text-[#8a5a12]">
+                <div className="mx-auto mt-3 max-w-[720px] rounded-lg border border-ochre/25 bg-ochre/[0.06] px-3.5 py-2 text-[12px] text-[#d7d7d7]">
                   Read-only for your role{role === 'invited_reviewer' ? ' (invited reviewer)' : ''}. You can select text, open sources and comment or resolve — editing, branching and AI rewrites are disabled.
                 </div>
               )}
               <div className="mx-auto mt-3 flex max-w-[720px] flex-wrap items-center justify-between gap-2 text-[11px] text-ink-faint">
-                <span>Click a block to make it active. Enter adds a paragraph; select text and use B / I to format. Autosave confirms before showing “Saved”.</span>
+                <span>Enter adds a paragraph; select text and use the toolbar for bold, italic, underline, strike-through, highlight and quotes. Autosave confirms before showing “Saved”.</span>
                 <button className="btn btn-sm" onClick={() => setAccordionBlock(accordionBlock ? null : activeBlock)} disabled={!activeBlock}>
                   {accordionBlock ? 'Hide' : 'Show'} block details
                 </button>
@@ -1039,7 +1370,7 @@ function EditorInner() {
                         <div className="text-[12px] font-semibold text-cobalt-deep">New comment on block <span className="mono">{commentBlock}</span></div>
                         <button className="rounded p-0.5 text-ink-faint hover:text-ink" onClick={() => { setCommentBlock(null); setCommentQuote(''); }} aria-label="Cancel comment"><Icon.X size={13} /></button>
                       </div>
-                      <div className="mt-1.5 rounded bg-white/70 px-2 py-1.5 text-[11.5px] text-ink-soft">“{(commentQuote || blockText(blocks.find((b) => b.id === commentBlock) || { id: '', type: 'paragraph', runs: [] })).slice(0, 180)}”</div>
+                      <div className="mt-1.5 rounded bg-white/[0.08] px-2 py-1.5 text-[11.5px] text-ink-soft">“{(commentQuote || blockText(blocks.find((b) => b.id === commentBlock) || { id: '', type: 'paragraph', runs: [] })).slice(0, 180)}”</div>
                       <textarea id="comment-input" className="input mt-2 min-h-[64px]" rows={3} placeholder="Add a note for the team…" value={newComment} onChange={(e) => setNewComment(e.target.value)} />
                       <div className="mt-2 flex items-center gap-1.5">
                         <button className="btn btn-primary btn-sm" onClick={submitComment} disabled={!newComment.trim()}>Post comment</button>
@@ -1118,7 +1449,7 @@ function EditorInner() {
         {sourcePreviewFile && sourcePreview && (
           <div className="space-y-2">
             {sourcePreview.quote && (
-              <div className="rounded-lg border border-ochre/35 bg-[#fbf5ea] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#7a5010]">
+              <div className="rounded-lg border border-ochre/35 bg-[#232323] px-3.5 py-2.5 text-[12.5px] leading-relaxed text-[#d7d7d7]">
                 <div className="eyebrow !text-ochre">Citation · {sourcePreviewFile.source_id} r{sourcePreviewFile.rev}</div>
                 <div className="mt-1">“{sourcePreview.quote}”</div>
                 {sourcePreviewFile.archived && <div className="mt-1 text-[11.5px]">This original is archived — shown as <strong>Older version</strong>; citations still point here.</div>}
@@ -1206,7 +1537,7 @@ function EditorInner() {
           <div className="space-y-2">
             <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-ink px-3.5 py-2.5 text-[12px] text-paper/85">
               <span><strong className="text-paper-soft">r{viewRev.rev}</strong> on <span className="mono">{viewRev.branch}</span> · {viewRev.author} · {new Date(viewRev.created).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', hour12: false })}</span>
-              <Chip tone="dark" className="!bg-white/10 !text-paper-soft">Immutable saved version</Chip>
+              <Chip tone="dark" className="!bg-white/10 !text-[#f1f1f1]">Immutable saved version</Chip>
             </div>
             <div className="doc-paper max-h-[64vh] overflow-y-auto rounded-sm border border-ink/10 px-7 py-7 shadow-card thin-scroll">
               <BlocksView blocks={viewRev.blocks} />

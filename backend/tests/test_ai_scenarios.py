@@ -325,7 +325,7 @@ def test_context_is_case_scoped_and_services_are_allowlisted(client, fresh):
     # unauthorised AI service is blocked before any case text is accepted
     bad = _ask(client, arjun, doc, br, sel, service="external-llm", auto="manual")
     assert bad.status_code == 403
-    assert client.get("/api/ai/services", headers=arjun).json()["allowed_services"] == ["demo"]
+    assert client.get("/api/ai/services", headers=arjun).json()["allowed_services"] == ["demo", "nvidia", "groq"]
     # reviewer cannot start requests (no 'ai' capability); Leena gets 404
     assert _ask(client, login(client, "kabir"), doc, br, sel).status_code == 403
     assert _ask(client, login(client, "leena"), doc, br, sel).status_code == 404

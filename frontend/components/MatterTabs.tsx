@@ -12,6 +12,7 @@ const TABS = [
   { seg: 'files', label: 'Files', icon: Icon.Folder },
   { seg: 'editor', label: 'Editor', icon: Icon.Doc },
   { seg: 'merge', label: 'Merge Studio', icon: Icon.Merge },
+  { seg: 'information', label: 'Information', icon: Icon.Info },
   { seg: 'team', label: 'Team', icon: Icon.Users },
   { seg: 'activity', label: 'Activity', icon: Icon.Clock },
 ];
@@ -51,7 +52,7 @@ export function MatterHeader({ matterId, title, subtitle, right }: { matterId: s
       <div className="min-w-0">
         <div className="flex flex-wrap items-center gap-2">
           <Link href="/app" className="inline-flex items-center gap-1 text-[11.5px] text-ink-faint hover:text-ink">
-            <Icon.ArrowLeft size={12} /> Matters
+            <Icon.ArrowLeft size={12} /> Updates
           </Link>
           <span className="text-ink-faint">/</span>
           <span className="mono text-[11px] text-ink-faint">{m.id}</span>

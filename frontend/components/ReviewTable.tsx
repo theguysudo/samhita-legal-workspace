@@ -113,10 +113,9 @@ export function ReviewTable({ matterId, docId, onOpenSource }: { matterId: strin
           const corr = corrections.find((c) => c.detail === d.key);
           const docs = rows.filter((r) => r.kind === 'document');
           const proposed = rows.filter((r) => r.kind === 'proposed');
-          const missing = rows.filter((r) => r.kind === 'missing');
           let status: { label: string; tone: 'seal' | 'moss' | 'ochre' | 'cobalt' };
           const distinct = new Set([...docs, ...proposed].map((r) => r.value)).size;
-          if (d.key === 'notice') status = { label: missing.length && !corr ? 'Unknown — do not show 0 days' : 'Unknown in documents · notice clause absent in V1', tone: 'seal' };
+          if (d.key === 'notice') status = { label: corr ? 'Unknown in documents · lawyer correction recorded below' : 'Unknown in documents · notice clause absent in V1', tone: 'seal' };
           else if (distinct > 1) status = { label: 'Different values — needs review', tone: 'seal' };
           else status = { label: 'Consistent', tone: 'moss' };
           const showV2 = d.key === 'effective' || d.key === 'liability' || d.key === 'notice';

@@ -108,7 +108,7 @@ def start_running(db: Session, req: AIRequest) -> bool:
 # ---- delivery -------------------------------------------------------------
 
 def deliver(db: Session, req: AIRequest, *, attempt: int | None = None, token: str | None = None,
-            mode: str = "ok") -> dict:
+            mode: str = "ok", proposed_text: str | None = None, error_text: str | None = None) -> dict:
     """Deliver a (prepared/simulated) reply for the request.
 
     - Replies for an older attempt, or after cancel/complete, are recorded as last_late_reply and ignored.
@@ -138,18 +138,19 @@ def deliver(db: Session, req: AIRequest, *, attempt: int | None = None, token: s
         req.status = "running"
     if mode == "error" or (mode == "ok" and req.status_reason == "demo_fail"):
         req.status = "failed"
-        req.error = "Demo provider error: the rewrite service did not return a result."
+        req.error = error_text or "The rewrite provider did not return a result."
         req.progress = 0
         req.status_reason = "provider_error"
         return {"applied": False, "reason": "failed", "request": req, "proposal": None}
     if mode == "fail":
         req.status = "failed"
-        req.error = "Simulated provider error."
+        req.error = error_text or "Simulated provider error."
         req.progress = 0
+        req.status_reason = "provider_error"
         return {"applied": False, "reason": "failed", "request": req, "proposal": None}
 
     sel = req.selection
-    proposed = demo_rewrite(sel["text"], req.instruction)
+    proposed = proposed_text.strip() if isinstance(proposed_text, str) and proposed_text.strip() else demo_rewrite(sel["text"], req.instruction)
     reason = _staleness(db, req, req.requested_by)
     proposal = AIProposal(
         id=new_id("prop"), request_id=req.id, attempt=req.attempt,

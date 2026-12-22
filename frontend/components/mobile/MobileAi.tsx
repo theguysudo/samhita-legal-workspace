@@ -105,6 +105,11 @@ export function MobileAi({
     }
   };
 
+  const rerun = (r: AiRequest, scenarioOverride?: AiScenario) => {
+    const id = startAi({ scenario: scenarioOverride || r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction });
+    if (id) setOpenId(id);
+  };
+
   const doAccept = (r: AiRequest) => {
     const res = acceptAi(r.id);
     if (res.ok) toast({ tone: 'ok', title: 'Rewrite applied', body: 'Saved as a normal revision on this branch — same review rules as a human edit.' });
@@ -269,7 +274,7 @@ export function MobileAi({
             const statusTone =
               r.status === 'stale' || r.status === 'failed' || r.status === 'blocked' ? 'bg-seal/[0.06] text-seal'
                 : r.status === 'completed' ? 'bg-moss/[0.07] text-moss'
-                  : r.status === 'waiting_review' ? 'bg-ochre/[0.08] text-[#8a5a12]' : 'bg-ink/[0.04] text-ink-soft';
+                  : r.status === 'waiting_review' ? 'bg-ochre/[0.08] text-[#d7d7d7]' : 'bg-ink/[0.04] text-ink-soft';
             return (
               <article key={r.id} className={`overflow-hidden rounded-2xl border bg-paper-soft transition ${isOpen ? 'border-cobalt/45 shadow-card' : 'border-ink/12'}`}>
                 <button className="flex w-full items-start gap-3 px-3.5 py-3.5 text-left" onClick={() => setOpenId(isOpen ? null : r.id)} aria-expanded={isOpen}>
@@ -323,7 +328,7 @@ export function MobileAi({
                         <div className="grid grid-cols-2 gap-2">
                           <button className="btn btn-primary col-span-2" onClick={() => doAccept(r)}><Icon.Check size={14} /> Accept as new revision</button>
                           <button className="btn" onClick={() => { rejectAi(r.id); toast({ tone: 'info', title: 'Proposal rejected', body: 'Draft unchanged.' }); }}><Icon.X size={14} /> Reject</button>
-                          <button className="btn" onClick={() => startAi({ scenario: r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })}><Icon.Refresh size={14} /> Run fresh</button>
+                          <button className="btn" onClick={() => rerun(r)}><Icon.Refresh size={14} /> Run fresh</button>
                         </div>
                         <div className="text-[11px] leading-snug text-ink-faint">On accept: permission, role, context version (v{ctxVer} vs v{r.contextVersion}), branch head (r{headRev} vs r{r.inputRev}), selection text and duplicate-apply are re-checked.</div>
                       </>
@@ -346,14 +351,14 @@ export function MobileAi({
 
                     {r.status === 'cancelled' && (
                       <div className="grid grid-cols-2 gap-2">
-                        <button className="btn btn-primary" onClick={() => startAi({ scenario: r.scenario, docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })}><Icon.Refresh size={14} /> Start new request</button>
+                        <button className="btn btn-primary" onClick={() => rerun(r)}><Icon.Refresh size={14} /> Start new request</button>
                         <button className="btn" onClick={() => clearAi(r.id)}>Dismiss</button>
                       </div>
                     )}
 
                     {r.status === 'stale' && (
                       <div className="grid grid-cols-2 gap-2">
-                        <button className="btn btn-primary" onClick={() => startAi({ scenario: 'NORMAL', docId: r.docId, branchId: r.branchId, blockId: r.blockId, start: r.start, end: r.end, selection: r.selection, instruction: r.instruction })} disabled={!blockNow}><Icon.Refresh size={14} /> Re-run on current draft</button>
+                        <button className="btn btn-primary" onClick={() => rerun(r, 'NORMAL')} disabled={!blockNow}><Icon.Refresh size={14} /> Re-run on current draft</button>
                         <button className="btn" onClick={() => clearAi(r.id)}>Dismiss</button>
                       </div>
                     )}
@@ -372,7 +377,7 @@ export function MobileAi({
                         {r.log.map((l, k) => (
                           <li key={k} className="leading-snug">
                             <span className="mono text-[10px] text-ink-faint">{new Date(l.at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false })}</span>{' '}
-                            <span className={l.tone === 'bad' ? 'text-seal' : l.tone === 'warn' ? 'text-[#8a5a12]' : l.tone === 'ok' ? 'text-moss' : 'text-ink-soft'}>{l.text}</span>
+                            <span className={l.tone === 'bad' ? 'text-seal' : l.tone === 'warn' ? 'text-[#d7d7d7]' : l.tone === 'ok' ? 'text-moss' : 'text-ink-soft'}>{l.text}</span>
                           </li>
                         ))}
                       </ol>

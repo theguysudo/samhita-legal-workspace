@@ -34,10 +34,10 @@ export function MobileSyncPill({ onClick }: { onClick: () => void }) {
   const state = !online
     ? { label: queued ? `Offline · ${queued} queued` : 'Offline', dot: 'bg-seal', cls: 'text-seal' }
     : queued
-      ? { label: `Syncing · ${queued} queued`, dot: 'bg-ochre', cls: 'text-[#8a5a12]' }
+      ? { label: `Syncing · ${queued} queued`, dot: 'bg-ochre', cls: 'text-[#d7d7d7]' }
       : backendOnline
         ? { label: demoMode ? 'Synced · demo' : 'Synced', dot: 'bg-moss', cls: 'text-moss' }
-        : { label: 'Demo data', dot: 'bg-ochre', cls: 'text-[#8a5a12]' };
+        : { label: 'Demo data', dot: 'bg-ochre', cls: 'text-[#d7d7d7]' };
 
   return (
     <button className="m-sync-pill" onClick={onClick} aria-label={`Sync status: ${state.label}. Open sync details`}>
@@ -52,8 +52,8 @@ export function MobileSyncPill({ onClick }: { onClick: () => void }) {
 export function SaveChip({ state, label }: { state: 'saved' | 'saving' | 'dirty' | 'offline' | 'queued' | 'denied'; label: string }) {
   const map = {
     saved: { dot: 'bg-moss', text: 'text-moss', spin: false },
-    saving: { dot: 'bg-ochre', text: 'text-[#8a5a12]', spin: true },
-    dirty: { dot: 'bg-ochre', text: 'text-[#8a5a12]', spin: false },
+    saving: { dot: 'bg-ochre', text: 'text-[#d7d7d7]', spin: true },
+    dirty: { dot: 'bg-ochre', text: 'text-[#d7d7d7]', spin: false },
     offline: { dot: 'bg-seal', text: 'text-seal', spin: false },
     queued: { dot: 'bg-seal', text: 'text-seal', spin: false },
     denied: { dot: 'bg-seal', text: 'text-seal', spin: false },

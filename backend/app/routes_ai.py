@@ -5,14 +5,18 @@ from fastapi import APIRouter, BackgroundTasks, Depends
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from . import ai_service
+import httpx
+from fastapi import HTTPException
+
+from . import ai_providers, ai_service
+from .config import get_settings
 from .db import SessionLocal, get_db
 from .deps import (
     bad_request, branch_access, conflict, doc_access, forbidden, get_current_user, has_cap, log, not_found,
     require,
 )
 from .doc_service import new_id, rev_out
-from .models import AIProposal, AIRequest, Branch, CaseContext, Document, Revision, User
+from .models import AIProposal, AIRequest, Branch, CaseContext, Client, Document, Revision, User
 from .realtime import hub
 
 router = APIRouter(prefix="/api")
@@ -127,11 +131,16 @@ async def create_ai_request(body: dict, user=Depends(get_current_user), db: Sess
 
 
 async def drive_demo(db: Session, req_id: str, delay_ms: int = 0) -> None:
-    """Demo provider: queued -> running (progress) -> reply delivered (or failed)."""
+    """Provider driver: queued -> running (progress) -> reply delivered (or failed)."""
     req = db.get(AIRequest, req_id)
     if req is None:
         return
     attempt, token = req.attempt, req.attempt_token
+    service = req.service
+    selection = dict(req.selection or {})
+    instruction = req.instruction
+    matter_id = req.matter_id
+    context_items = [{"title": c.get("title", ""), "text": c.get("text", "")} for c in (req.context_snapshot or [])]
     if req.status == "queued":
         req.status = "running"
         req.progress = 40
@@ -144,7 +153,20 @@ async def drive_demo(db: Session, req_id: str, delay_ms: int = 0) -> None:
     if req is None:
         return
     # Always deliver with the attempt/token captured at start, so a cancel/retry during the sleep is respected.
-    res = ai_service.deliver(db, req, attempt=attempt, token=token)
+    proposed_text: str | None = None
+    error_text: str | None = None
+    if service in ("nvidia", "groq"):
+        try:
+            proposed_text = await asyncio.to_thread(
+                ai_providers.rewrite, service, selection.get("text", ""), instruction, context_items
+            )
+        except ai_providers.ProviderError as exc:
+            error_text = f"{ai_providers.PROVIDERS[service]['label']}: {exc.message}"
+        except Exception:
+            error_text = f"{ai_providers.PROVIDERS[service]['label']}: unexpected provider failure."
+    res = ai_service.deliver(db, req, attempt=attempt, token=token,
+                             mode="ok" if proposed_text is not None or service == "demo" else "error",
+                             proposed_text=proposed_text, error_text=error_text)
     db.commit()
     await hub.broadcast_matter(req.matter_id, {"type": "ai_status", "request_id": req.id, "status": req.status,
                                                "progress": req.progress, "proposal_id": res["proposal"].id if res.get("proposal") else None,
@@ -357,6 +379,79 @@ def proposal_feedback(proposal_id: str, body: dict, user=Depends(get_current_use
 
 @router.get("/ai/services")
 def ai_services(user=Depends(get_current_user)):
-    from .config import get_settings
-    return {"allowed_services": get_settings().ai_allowed_services,
-            "default": "demo", "note": "Only allowlisted services may receive case text. Demo mode uses prepared local replies."}
+    s = get_settings()
+    return {"allowed_services": s.ai_allowed_services,
+            "default": "demo", "providers": ai_providers.catalog(s),
+            "note": "Only allowlisted services may receive case text. Demo mode uses prepared local replies; NVIDIA and Groq are used when their API keys are configured."}
+
+
+@router.get("/ai/providers")
+def ai_provider_list(user=Depends(get_current_user)):
+    s = get_settings()
+    active = next((p["id"] for p in ai_providers.catalog(s) if p["configured"] and p["allowed"] and p["id"] != "demo"), "demo")
+    return {"providers": ai_providers.catalog(s), "default": active}
+
+
+@router.post("/ai/assist")
+def ai_assist(body: dict, user=Depends(get_current_user), db: Session = Depends(get_db)):
+    """Ask Samhita Assist a question about a matter (CoWork AI panel / workspace assistant).
+
+    Body: {matter_id, provider?, messages:[{role,content}], selection?, room_id?, room_context?}
+    Falls back to the local demo engine when the chosen external provider has no key or fails.
+    """
+    from .rate_limit import ai_assist_limiter
+
+    matter_id = body.get("matter_id")
+    if not isinstance(matter_id, str) or not matter_id:
+        raise bad_request("MATTER_REQUIRED", "matter_id is required")
+    provider = body.get("provider") or "demo"
+    if not isinstance(provider, str) or provider not in ai_providers.PROVIDERS:
+        raise bad_request("PROVIDER_INVALID", "Unknown AI provider")
+    retry = ai_assist_limiter.retry_after(user.id)
+    if retry:
+        raise HTTPException(status_code=429, detail={"code": "RATE_LIMITED",
+                            "message": f"Too many AI requests. Try again in {retry} seconds.", "retry_after": retry})
+    raw = body.get("messages")
+    if not isinstance(raw, list) or not raw:
+        raise bad_request("MESSAGES_REQUIRED", "messages must be a non-empty list")
+    history: list[dict[str, str]] = []
+    for item in raw[-12:]:
+        if not isinstance(item, dict):
+            raise bad_request("MESSAGES_INVALID", "Each message must be an object")
+        role = item.get("role")
+        content = item.get("content")
+        if role not in ("user", "assistant") or not isinstance(content, str):
+            raise bad_request("MESSAGES_INVALID", "Each message needs role user|assistant and string content")
+        c = content.strip()
+        if c:
+            history.append({"role": role, "content": c[:4000]})
+    if not history or history[-1]["role"] != "user":
+        raise bad_request("MESSAGES_INVALID", "The last message must be from the user")
+    selection = body.get("selection")
+    if selection is not None and not isinstance(selection, str):
+        raise bad_request("SELECTION_INVALID", "selection must be a string")
+    if isinstance(selection, str) and len(selection) > 4000:
+        raise bad_request("SELECTION_INVALID", "selection is too long")
+    matter, m = require(db, user, matter_id, "view")
+    room_context = body.get("room_context")
+    if isinstance(room_context, str):
+        room_context = room_context[:3000]
+    else:
+        room_context = ""
+    ctx_items = [{"title": c.title, "text": c.text} for c in
+                 db.scalars(select(CaseContext).where(CaseContext.matter_id == matter.id,
+                                                      CaseContext.status == "active")).all()]
+    client = db.get(Client, matter.client_id)
+    ai_assist_limiter.hit(user.id)
+    try:
+        result = ai_providers.assist(
+            provider=provider, matter_name=matter.name, client_name=client.name if client else "",
+            role=m.role, context_items=ctx_items, selection=selection or "",
+            history=history, extra_room=room_context,
+        )
+    except ai_providers.ProviderError as exc:
+        raise bad_request(exc.code, exc.message)
+    log(db, matter.id, user.id, "ai.assist", "matter", matter.id,
+        {"provider": result["provider"], "model": result["model"], "fallback": result["fallback"]})
+    db.commit()
+    return result

@@ -28,7 +28,7 @@ function Overview() {
   const branches = state.branches.filter((b) => agreements.some((d) => d.id === b.doc_id));
   const reviews = state.reviewRequests.filter((r) => agreements.some((d) => d.id === r.docId));
   const merges = state.merges.filter((m) => agreements.some((d) => d.id === m.docId));
-  const activity = state.activity.filter((a) => a.kind === 'access' || a.kind === 'review' || a.kind === 'merge' || a.kind === 'ai' || a.detail.includes(matter?.name || '___') || true).slice(0, 8);
+  const activity = state.activity.filter((a) => a.matterId === matterId || (!a.matterId && a.detail.includes(matter?.name || '___'))).slice(0, 8);
   const openComments = state.comments.filter((c) => files.some((f) => f.id === c.doc_id) && !c.resolved);
   const role = roleIn(matterId);
 
@@ -46,7 +46,7 @@ function Overview() {
             </div>
             <div className="relative">
               <div className="flex flex-wrap items-center gap-2">
-                <Chip tone="dark" className="!bg-white/10 !text-paper-soft">{matter.status}</Chip>
+                <Chip tone="dark" className="!bg-white/10 !text-[#f1f1f1]">{matter.status}</Chip>
                 {matter.restricted && <Chip tone="seal" className="!bg-seal !text-white"><Icon.Lock size={10} /> Restricted matter</Chip>}
                 <span className="mono text-[11px] text-paper/50">{matter.ref}</span>
               </div>
@@ -54,8 +54,8 @@ function Overview() {
               <p className="mt-2 max-w-[560px] text-[13.5px] leading-relaxed text-paper/70">{matter.summary}</p>
               <div className="mt-5 flex flex-wrap items-center gap-2.5">
                 <Link href={`/matter/${matterId}/editor`} className="btn btn-primary"><Icon.Doc size={14} /> Open editor</Link>
-                <Link href={`/matter/${matterId}/merge`} className="btn !border-white/20 !bg-white/10 !text-paper-soft hover:!bg-white/20"><Icon.Merge size={14} /> Merge Studio</Link>
-                <Link href={`/matter/${matterId}/files`} className="btn !border-white/20 !bg-transparent !text-paper-soft hover:!bg-white/10"><Icon.Folder size={14} /> Files ({files.length})</Link>
+                <Link href={`/matter/${matterId}/merge`} className="btn !border-white/20 !bg-white/10 !text-[#f1f1f1] hover:!bg-white/10"><Icon.Merge size={14} /> Merge Studio</Link>
+                <Link href={`/matter/${matterId}/files`} className="btn !border-white/20 !bg-transparent !text-[#f1f1f1] hover:!bg-white/10"><Icon.Folder size={14} /> Files ({files.length})</Link>
               </div>
             </div>
           </section>
@@ -208,7 +208,7 @@ function Overview() {
           <section className="rounded-xl border hairline bg-cobalt-wash/60 p-4">
             <div className="flex items-center gap-2 text-[12px] font-semibold text-cobalt-deep"><Icon.Map size={15} /> Matter Atlas</div>
             <p className="mt-1.5 text-[12px] leading-relaxed text-cobalt-deep/80">See every matter, branch and document as an isometric map. Optional view, same data.</p>
-            <Link href="/atlas" className="btn btn-sm mt-3 !border-cobalt/30 !text-cobalt-deep hover:!bg-white">Open Atlas <Icon.ArrowRight size={12} /></Link>
+            <Link href="/atlas" className="btn btn-sm mt-3 !border-cobalt/30 !text-cobalt-deep hover:!bg-white/15">Open Atlas <Icon.ArrowRight size={12} /></Link>
           </section>
         </aside>
       </div>
